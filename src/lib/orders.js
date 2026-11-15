@@ -1,6 +1,7 @@
 import { supabase } from './supabase'
-import { SIZES, MATERIALS, GROMMETS } from '../context/OrderContext'
+import { SIZES, MATERIALS, GROMMETS, getCustomPrice } from '../context/OrderContext'
 import { TURNAROUNDS } from './orderStatus'
+import { isRenderableImage, renderComposite } from './design'
 
 const DESIGN_BUCKET = 'designs'
 
@@ -35,30 +36,72 @@ export async function createOrder({ order, profile, user }) {
   const size = SIZES[order.selectedSize ?? 1] || SIZES[1]
   if (!order.uploadedFileUrl || !order.uploadedFile) throw new Error('Upload desain terlebih dahulu.')
 
-  // 1. Upload the design file to the customer's private folder
-  const blob = await (await fetch(order.uploadedFileUrl)).blob()
-  const path = `${user.id}/${Date.now()}-${safeFileName(order.uploadedFile.name)}`
+  const widthCm = size.isCustom ? Number(order.customWidth) || 100 : size.w
+  const heightCm = size.isCustom ? Number(order.customHeight) || 200 : size.h
+
+  // 1. Prepare the file. For images, upload exactly what sits inside the banner lines
+  //    (the crop/position the customer approved in the preview). Other formats go up as-is.
+  let blob = null
+  let fileName = order.uploadedFile.name
+  let mime = order.uploadedFile.type
+  if (isRenderableImage(order.uploadedFile.type)) {
+    try {
+      const out = await renderComposite({
+        src: order.uploadedFileUrl, transform: order.designTransform, bannerW: widthCm, bannerH: heightCm,
+      })
+      blob = out.blob
+      fileName = `${order.uploadedFile.name.replace(/\.[^.]+$/, '')}-cetak-${widthCm}x${heightCm}cm.jpg`
+      mime = 'image/jpeg'
+    } catch {
+      blob = null // fall back to the original file
+    }
+  }
+  if (!blob) blob = await (await fetch(order.uploadedFileUrl)).blob()
+
+  // 2. Upload the design file to the customer's private folder
+  const path = `${user.id}/${Date.now()}-${safeFileName(fileName)}`
   const { error: uploadError } = await supabase.storage
     .from(DESIGN_BUCKET)
-    .upload(path, blob, { contentType: order.uploadedFile.type || blob.type, upsert: false })
+    .upload(path, blob, { contentType: mime || blob.type, upsert: false })
   if (uploadError) throw new Error(friendlyError(uploadError))
 
-  // 2. Create the order row
+  // 3. Create the order row
+  const customConfirmedPrice = size.isCustom ? getCustomPrice(widthCm, heightCm) : null
+  if (size.isCustom && !customConfirmedPrice) {
+    await supabase.storage.from(DESIGN_BUCKET).remove([path])
+    throw new Error(`Harga untuk ukuran custom ${widthCm} × ${heightCm} cm belum dikonfirmasi oleh Staff. Silakan klik tombol Cek Harga terlebih dahulu.`)
+  }
+  const basePrice = size.isCustom ? customConfirmedPrice : (Number(size.price) || 150000)
+  const matExtra = Number((MATERIALS[order.selectedMaterial] || MATERIALS[0])?.extra) || 0
+  const grommetExtra = Number((GROMMETS[order.selectedGrommet] || GROMMETS[0])?.extra) || 0
+  const turnObj = TURNAROUNDS[order.selectedTurnaround] || TURNAROUNDS[0]
+  const turnFee = Number(turnObj?.fee) || 0
+  const qty = Math.max(1, Number(order.quantity) || 1)
+  const unitPrice = basePrice + matExtra + grommetExtra
+  const subtotal = unitPrice * qty
+  const tax = Math.round(subtotal * 0.11)
+  const total = subtotal + turnFee + tax
+
   const row = {
     user_id: user.id,
     size_name: size.isCustom ? 'Ukuran Custom' : size.name,
-    width_cm: size.isCustom ? Number(order.customWidth) || 100 : size.w,
-    height_cm: size.isCustom ? Number(order.customHeight) || 200 : size.h,
+    width_cm: widthCm,
+    height_cm: heightCm,
     is_custom: !!size.isCustom,
     material: (MATERIALS[order.selectedMaterial] || MATERIALS[0]).name,
     grommet: (GROMMETS[order.selectedGrommet] || GROMMETS[0]).name,
-    turnaround: (TURNAROUNDS[order.selectedTurnaround] || TURNAROUNDS[0]).key,
-    quantity: Math.max(1, Number(order.quantity) || 1),
+    turnaround: turnObj.key,
+    quantity: qty,
+    unit_price: unitPrice,
+    subtotal,
+    turnaround_fee: turnFee,
+    tax,
+    total,
     production_notes: order.productionNotes?.trim() || null,
     design_path: path,
-    design_name: order.uploadedFile.name,
-    design_mime: order.uploadedFile.type || null,
-    design_size: order.uploadedFile.size || null,
+    design_name: fileName,
+    design_mime: mime || blob.type || null,
+    design_size: blob.size || null,
     contact: { ...profile, email: user.email },
   }
 
@@ -97,6 +140,44 @@ export async function getDesignUrl(path, expiresInSeconds = 3600) {
   const { data, error } = await supabase.storage.from(DESIGN_BUCKET).createSignedUrl(path, expiresInSeconds)
   if (error) return null
   return data.signedUrl
+}
+
+/**
+ * Every design the customer has sent with an order (newest first), with image thumbnails.
+ * Returns { items, orderCount }.
+ */
+export async function listMyDesigns(userId) {
+  const { data, error } = await supabase
+    .from('orders')
+    .select('order_code, design_path, design_name, design_mime, design_size, width_cm, height_cm, created_at')
+    .eq('user_id', userId)
+    .not('design_path', 'is', null)
+    .order('created_at', { ascending: false })
+  if (error) throw new Error(friendlyError(error))
+
+  const seen = new Set()
+  const items = (data || []).filter(row => !seen.has(row.design_path) && seen.add(row.design_path))
+
+  const imagePaths = items.filter(i => i.design_mime?.startsWith('image/')).map(i => i.design_path)
+  const urls = {}
+  if (imagePaths.length) {
+    const { data: signed } = await supabase.storage.from(DESIGN_BUCKET).createSignedUrls(imagePaths, 3600)
+    for (const s of signed || []) if (s.signedUrl) urls[s.path] = s.signedUrl
+  }
+  return { items: items.map(i => ({ ...i, url: urls[i.design_path] || null })), orderCount: data?.length || 0 }
+}
+
+/** Download a previously used design so it can be placed on a new banner. */
+export async function downloadDesign(path) {
+  const { data, error } = await supabase.storage.from(DESIGN_BUCKET).download(path)
+  if (error) throw new Error(friendlyError(error))
+  const dataUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = e => resolve(e.target.result)
+    reader.onerror = () => reject(new Error('Gagal membaca file desain'))
+    reader.readAsDataURL(data)
+  })
+  return { blob: data, dataUrl }
 }
 
 /** Calls `onChange` whenever the order or its status history changes. Returns an unsubscribe function. */
@@ -140,6 +221,42 @@ export async function updateOrderStatus(orderId, status, note = '') {
   })
   if (error) throw new Error(friendlyError(error))
   return data
+}
+
+/** Customer (or Staff): confirm that the delivered banner is in the customer's hands -> marks order 'completed' */
+export async function confirmOrderReceived(orderId, note = '') {
+  const { data, error } = await supabase.rpc('confirm_order_received', {
+    p_order_id: orderId,
+    p_note: note?.trim() || null,
+  })
+  if (error) throw new Error(friendlyError(error))
+  return data
+}
+
+/** Build the arrival notification email & confirmation link for the customer */
+export function buildArrivalConfirmationEmail(order) {
+  const c = order?.contact || {}
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173'
+  const confirmUrl = `${origin}/pesanan/${order.order_code}?confirm=1`
+  const subject = `[CetakBanner] Pesanan #${order.order_code} Telah Tiba — Mohon Konfirmasi Penerimaan`
+  const body = [
+    `Halo ${c.full_name || 'Pelanggan CetakBanner'},`,
+    '',
+    `Pesanan banner Anda (#${order.order_code} — ${order.width_cm} × ${order.height_cm} cm, ${order.quantity} Pcs) telah tiba di alamat tujuan:`,
+    `${c.address || ''}${c.city ? `, ${c.city}` : ''}`,
+    '',
+    'Apakah barang sudah berada di tangan Anda dalam kondisi baik?',
+    'Silakan klik tautan berikut untuk mengonfirmasi penerimaan dan menyelesaikan pesanan:',
+    confirmUrl,
+    '',
+    'Terima kasih telah memesan di CetakBanner!',
+  ].join('\n')
+
+  const mailtoUrl = c.email
+    ? `mailto:${encodeURIComponent(c.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+    : null
+
+  return { to: c.email || '', subject, body, confirmUrl, mailtoUrl }
 }
 
 /** Admin only: delete an order and its design file */

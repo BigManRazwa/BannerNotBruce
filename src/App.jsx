@@ -12,6 +12,7 @@ import ProfilePage from './pages/ProfilePage'
 import OrdersPage from './pages/OrdersPage'
 import OrderStatusPage from './pages/OrderStatusPage'
 import AdminPage from './pages/AdminPage'
+import StaffPage from './pages/StaffPage'
 import { useAuth } from './context/AuthContext'
 import { consumeReturnTo } from './lib/returnTo'
 import { useEffect } from 'react'
@@ -23,7 +24,7 @@ function ScrollToTop() {
 }
 
 // Routes a signed-in user with an unfinished profile is still allowed to see
-const PROFILE_EXEMPT = ['/profil', '/login', '/signup', '/admin']
+const PROFILE_EXEMPT = ['/profil', '/login', '/signup', '/admin', '/staff']
 // Order-flow routes that show the step indicator
 const STEPPER_ROUTES = ['/order', '/preview', '/checkout']
 
@@ -63,6 +64,7 @@ export default function App() {
           <Route path="/pesanan" element={<RequireAuth><OrdersPage /></RequireAuth>} />
           <Route path="/pesanan/:code" element={<RequireAuth><OrderStatusPage /></RequireAuth>} />
           <Route path="/admin" element={<RequireAuth requireProfile={false}><AdminPage /></RequireAuth>} />
+          <Route path="/staff" element={<RequireAuth requireProfile={false}><StaffPage /></RequireAuth>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       )}

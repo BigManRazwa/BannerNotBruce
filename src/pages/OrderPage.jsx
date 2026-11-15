@@ -1,18 +1,47 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../components/Icons'
-import { useOrder, SIZES, MATERIALS, GROMMETS, formatIDR } from '../context/OrderContext'
+import { useOrder, formatIDR } from '../context/OrderContext'
+import { useAuth } from '../context/AuthContext'
 
 export default function OrderPage() {
   const navigate = useNavigate()
-  const { order, updateOrder, getPrice } = useOrder()
+  const { user, profile } = useAuth()
+  const {
+    order,
+    updateOrder,
+    getPrice,
+    sizes,
+    materials,
+    grommets,
+    turnarounds,
+    priceRequests,
+    requestCustomSizePrice,
+  } = useOrder()
   const fileInputRef = useRef(null)
   const [dragOver, setDragOver] = useState(false)
+  const [priceRequestSent, setPriceRequestSent] = useState(false)
+
+  const customSizeIdx = sizes.findIndex(s => s.isCustom)
+
+  useEffect(() => {
+    if (order.selectedSize === null && customSizeIdx >= 0) {
+      updateOrder({ selectedSize: customSizeIdx })
+    }
+  }, [order.selectedSize, customSizeIdx, updateOrder])
+
   const price = getPrice()
-  const size = order.selectedSize !== null ? SIZES[order.selectedSize] : SIZES[1]
-  const bannerW = size.isCustom ? (order.customWidth || 100) : size.w
-  const bannerH = size.isCustom ? (order.customHeight || 200) : size.h
-  const sizeLabel = size.isCustom ? `${bannerW} × ${bannerH} cm (Custom)` : size.name
+  const size = order.selectedSize !== null
+    ? (sizes[order.selectedSize] || sizes[customSizeIdx] || sizes[1])
+    : (sizes[customSizeIdx] || sizes[1])
+
+  const bannerW = size?.isCustom ? (order.customWidth || 100) : (size?.w || 90)
+  const bannerH = size?.isCustom ? (order.customHeight || 200) : (size?.h || 180)
+  const sizeLabel = size?.isCustom ? `${bannerW} × ${bannerH} cm (Custom)` : (size?.name || `${bannerW} × ${bannerH} cm`)
+  const sizeKey = `${Math.max(20, Math.round(Number(bannerW) || 100))}x${Math.max(20, Math.round(Number(bannerH) || 200))}`
+  const pendingReq = size?.isCustom
+    ? priceRequests.find(r => r.sizeKey === sizeKey && r.status === 'pending')
+    : null
 
   // Proportional preview box for custom / sidebar preview
   const aspect = Math.max(20, bannerW) / Math.max(20, bannerH)
@@ -30,7 +59,7 @@ export default function OrderPage() {
 
   const handleFile = (file) => {
     if (file) {
-      updateOrder({ uploadedFile: { name: file.name, size: file.size, type: file.type } })
+      updateOrder({ uploadedFile: { name: file.name, size: file.size, type: file.type }, designTransform: null })
       const reader = new FileReader()
       reader.onload = (e) => {
         updateOrder({ uploadedFileUrl: e.target.result })
@@ -45,6 +74,18 @@ export default function OrderPage() {
     if (e.dataTransfer.files?.[0]) handleFile(e.dataTransfer.files[0])
   }
 
+  const handleCheckCustomPrice = async () => {
+    await requestCustomSizePrice({
+      w: bannerW,
+      h: bannerH,
+      user,
+      profile,
+      note: order.productionNotes || '',
+    })
+    setPriceRequestSent(true)
+    setTimeout(() => setPriceRequestSent(false), 4000)
+  }
+
   return (
     <div className="page active">
       <div className="container">
@@ -56,17 +97,19 @@ export default function OrderPage() {
         <div className="order-layout">
           <div className="order-main">
 
-            {/* Custom Size Dimensions & Live Visual Preview */}
-            {size.isCustom && (
+            {/* Custom Size Dimensions & Check Price Flow */}
+            {size?.isCustom && (
               <div className="card">
                 <div className="card-header">
-                  <div className="card-title"><span className="step-num"><Icon name="ruler" size="sm" /></span>Dimensi Ukuran Custom</div>
-                  <span className="badge badge-purple">{bannerW} × {bannerH} cm</span>
+                  <div className="card-title"><span className="step-num"><Icon name="ruler" size="sm" /></span>Dimensi Ukuran Custom &amp; Cek Harga</div>
+                  <span className={`badge ${price.isPriceConfirmed ? 'badge-green' : 'badge-yellow'}`}>
+                    {price.isPriceConfirmed ? `Harga Tersedia: ${formatIDR(price.basePrice)}` : `${bannerW} × ${bannerH} cm (Perlu Cek Harga)`}
+                  </span>
                 </div>
                 <div className="order-custom-size-grid">
                   <div className="order-custom-inputs">
                     <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12 }}>
-                      Masukkan lebar dan tinggi banner sesuai kebutuhan Anda. Bentuk dan estimasi harga akan menyesuaikan secara otomatis.
+                      Masukkan lebar dan tinggi banner sesuai kebutuhan Anda. Jika ukuran ini sudah pernah dikonfirmasi sebelumnya, harga akan otomatis muncul. Jika belum, klik <strong>Cek Harga</strong> agar Staff menentukan harganya.
                     </p>
                     <div className="input-row">
                       <div className="form-group">
@@ -106,8 +149,47 @@ export default function OrderPage() {
                         />
                       </div>
                     </div>
+
+                    {/* Check Price Status & Action Box */}
+                    {price.isPriceConfirmed ? (
+                      <div className="custom-price-confirmed-box">
+                        <Icon name="checkCircle" size="sm" />
+                        <div>
+                          <strong>Harga Otomatis Tersedia untuk {bannerW} × {bannerH} cm: {formatIDR(price.basePrice)}</strong>
+                          <p>Ukuran custom ini sudah terdaftar di database harga kami. Anda dapat langsung melanjutkan pesanan!</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="custom-price-request-box">
+                        <div className="cpr-info">
+                          <Icon name="clock" size="sm" />
+                          <div>
+                            {pendingReq || priceRequestSent ? (
+                              <>
+                                <strong>Permintaan Cek Harga ({bannerW} × {bannerH} cm) Sedang Diproses Staff</strong>
+                                <p>Anda akan otomatis mendapat notifikasi dan harga akan langsung aktif di halaman ini begitu Staff mengonfirmasi harga.</p>
+                              </>
+                            ) : (
+                              <>
+                                <strong>Ukuran {bannerW} × {bannerH} cm Belum Memiliki Harga Tetap</strong>
+                                <p>Klik tombol <b>Cek Harga</b> di samping untuk meminta konfirmasi harga dari Staff. Setelah dikonfirmasi, ukuran ini akan otomatis menyimpan harga tersebut.</p>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={handleCheckCustomPrice}
+                        >
+                          <Icon name="zap" size="sm" />
+                          {pendingReq ? 'Kirim Ulang Cek Harga' : `Cek Harga (${bannerW} × ${bannerH} cm)`}
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <div className="size-card-preview" style={{ margin: 0, height: 110 }}>
+
+                  <div className="size-card-preview" style={{ margin: 0, height: 120 }}>
                     <div
                       className="size-illustration"
                       style={{
@@ -129,7 +211,7 @@ export default function OrderPage() {
             {/* 1. Quantity */}
             <div className="card">
               <div className="card-header">
-                <div className="card-title"><span className="step-num">1</span>Jumlah & Diskon Volume</div>
+                <div className="card-title"><span className="step-num">1</span>Jumlah &amp; Diskon Volume</div>
                 <span className="badge badge-blue">Tier 1 Aktif</span>
               </div>
               <div className="qty-options">
@@ -144,10 +226,10 @@ export default function OrderPage() {
                     onClick={() => updateOrder({ quantity: opt.qty })}
                   >
                     <span className={`badge badge-sm ${opt.color} qty-badge`}>{opt.range}</span>
-                    <span className="qty-price">{formatIDR(opt.price)}</span>
+                    <span className="qty-price">{price.isPriceConfirmed ? formatIDR(opt.price) : 'Cek Harga'}</span>
                     <span className="qty-per">/pcs</span>
                     <span className="qty-label">{opt.label}</span>
-                    {opt.save && <span className="qty-save">Hemat {formatIDR(opt.save)}</span>}
+                    {opt.save > 0 && price.isPriceConfirmed && <span className="qty-save">Hemat {formatIDR(opt.save)}</span>}
                   </div>
                 ))}
               </div>
@@ -161,7 +243,7 @@ export default function OrderPage() {
                     value={order.quantity}
                     min="1"
                     onChange={e => {
-                      const v = parseInt(e.target.value)
+                      const v = parseInt(e.target.value, 10)
                       if (!isNaN(v) && v >= 1) updateOrder({ quantity: v })
                     }}
                   />
@@ -173,13 +255,13 @@ export default function OrderPage() {
             {/* 2. Material */}
             <div className="card">
               <div className="card-header">
-                <div className="card-title"><span className="step-num">2</span>Material & Substrat</div>
+                <div className="card-title"><span className="step-num">2</span>Material &amp; Substrat</div>
                 <span className="badge badge-green badge-sm"><Icon name="check" size="sm" /> ISO 9001 Teruji</span>
               </div>
               <div className="material-options">
-                {MATERIALS.map((mat, i) => (
+                {materials.map((mat, i) => (
                   <div
-                    key={i}
+                    key={mat.id || i}
                     className={`material-option ${order.selectedMaterial === i ? 'selected' : ''}`}
                     onClick={() => updateOrder({ selectedMaterial: i })}
                   >
@@ -194,18 +276,18 @@ export default function OrderPage() {
             {/* 3. Grommet */}
             <div className="card">
               <div className="card-header">
-                <div className="card-title"><span className="step-num">3</span>Konfigurasi Pemasangan & Grommet</div>
+                <div className="card-title"><span className="step-num">3</span>Konfigurasi Pemasangan &amp; Grommet</div>
               </div>
               <div className="grommet-grid">
-                {GROMMETS.map((g, i) => (
+                {grommets.map((g, i) => (
                   <div
-                    key={i}
+                    key={g.id || i}
                     className={`grommet-option ${order.selectedGrommet === i ? 'selected' : ''}`}
                     onClick={() => updateOrder({ selectedGrommet: i })}
                   >
                     <div className="grommet-radio" />
                     <div>
-                      <h5>{g.name}</h5>
+                      <h5>{g.name} {g.extra > 0 ? `(+${formatIDR(g.extra)})` : ''}</h5>
                       <p>{g.desc}</p>
                     </div>
                   </div>
@@ -216,8 +298,8 @@ export default function OrderPage() {
             {/* 4. File Upload */}
             <div className="card">
               <div className="card-header">
-                <div className="card-title"><span className="step-num">4</span>Upload Desain & Preflight</div>
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Maks 350MB</span>
+                <div className="card-title"><span className="step-num">4</span>Upload Desain &amp; Preflight</div>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Maks 50MB</span>
               </div>
               <div
                 className={`upload-zone ${dragOver ? 'dragover' : ''}`}
@@ -227,7 +309,7 @@ export default function OrderPage() {
                 onDrop={handleDrop}
               >
                 <div className="upload-icon"><Icon name="upload" size="lg" /></div>
-                <p className="upload-text">Seret & Lepas file di sini, atau <a>telusuri file</a></p>
+                <p className="upload-text">Seret &amp; Lepas file di sini, atau <a>telusuri file</a></p>
                 <p className="upload-formats">Format: PDF, AI, PSD, TIFF, SVG, EPS, JPG/PNG (CMYK/Profil ICC)</p>
                 <input
                   type="file"
@@ -260,7 +342,7 @@ export default function OrderPage() {
             {/* 5. Production Instructions */}
             <div className="card">
               <div className="card-header">
-                <div className="card-title"><span className="step-num">5</span>Instruksi Produksi & Catatan Cetak</div>
+                <div className="card-title"><span className="step-num">5</span>Instruksi Produksi &amp; Catatan Cetak</div>
               </div>
               <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12 }}>
                 Berikan catatan spesifik untuk proses produksi: posisi logo, margin, penyesuaian warna, dll.
@@ -276,23 +358,21 @@ export default function OrderPage() {
             {/* 6. Turnaround */}
             <div className="card">
               <div className="card-header">
-                <div className="card-title"><span className="step-num">6</span>Kecepatan Produksi & Pengerjaan</div>
+                <div className="card-title"><span className="step-num">6</span>Kecepatan Produksi &amp; Pengerjaan</div>
               </div>
               <div className="turnaround-options">
-                {[
-                  { name: 'Standar 2-3 Hari', detail: 'Pengerjaan hari kerja biasa', price: 'Termasuk (Gratis)', green: true },
-                  { name: 'Express 1 Hari', detail: 'Selesai besok, dikirim lusa', price: '+Rp 50.000' },
-                  { name: 'Same-Day Priority', detail: 'Selesai hari ini jika order sebelum 10:00', price: '+Rp 95.000' },
-                ].map((opt, i) => (
+                {turnarounds.map((opt, i) => (
                   <div
-                    key={i}
+                    key={opt.key || i}
                     className={`turnaround-option ${order.selectedTurnaround === i ? 'selected' : ''}`}
                     onClick={() => updateOrder({ selectedTurnaround: i })}
                   >
                     <div className="turn-icon" />
                     <h5>{opt.name}</h5>
                     <div className="turn-detail">{opt.detail}</div>
-                    <div className="turn-price" style={opt.green ? { color: 'var(--green)' } : {}}>{opt.price}</div>
+                    <div className="turn-price" style={opt.fee === 0 ? { color: 'var(--green)' } : {}}>
+                      {opt.fee > 0 ? `+${formatIDR(opt.fee)}` : 'Termasuk (Gratis)'}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -322,26 +402,34 @@ export default function OrderPage() {
                   <div className="product-info">
                     <h4>Banner Vinyl Custom</h4>
                     <p>Ukuran: <strong>{sizeLabel}</strong></p>
-                    <p>Material: {MATERIALS[order.selectedMaterial].name}</p>
+                    <p>Material: {(materials[order.selectedMaterial] || materials[0])?.name}</p>
                   </div>
                 </div>
 
                 <div className="summary-lines">
                   <div className="summary-line">
                     <span className="label">Harga Dasar Banner</span>
-                    <span className="value">{formatIDR(price.basePrice)}</span>
+                    <span className="value">
+                      {price.isPriceConfirmed ? formatIDR(price.basePrice) : 'Menunggu Konfirmasi Staff'}
+                    </span>
                   </div>
                   <div className="summary-line">
                     <span className="label">Upgrade Material</span>
-                    <span className={`value ${price.matExtra === 0 ? 'free' : ''}`}>{price.matExtra > 0 ? formatIDR(price.matExtra) : 'Gratis'}</span>
+                    <span className={`value ${price.matExtra === 0 ? 'free' : ''}`}>
+                      {price.matExtra > 0 ? formatIDR(price.matExtra) : 'Gratis'}
+                    </span>
                   </div>
                   <div className="summary-line">
-                    <span className="label">Finishing & Grommet</span>
-                    <span className="value free">Gratis</span>
+                    <span className="label">Finishing &amp; Grommet</span>
+                    <span className={`value ${(price.grommetExtra || 0) === 0 ? 'free' : ''}`}>
+                      {price.grommetExtra > 0 ? formatIDR(price.grommetExtra) : 'Gratis'}
+                    </span>
                   </div>
                   <div className="summary-line">
                     <span className="label">Percepatan Produksi</span>
-                    <span className={`value ${price.turnExtra === 0 ? 'free' : ''}`}>{price.turnExtra > 0 ? formatIDR(price.turnExtra) : 'Gratis'}</span>
+                    <span className={`value ${price.turnExtra === 0 ? 'free' : ''}`}>
+                      {price.turnExtra > 0 ? formatIDR(price.turnExtra) : 'Gratis'}
+                    </span>
                   </div>
                   <div className="summary-line qty">
                     <span className="label">Jumlah</span>
@@ -352,16 +440,24 @@ export default function OrderPage() {
                 <hr className="summary-divider" />
                 <div className="summary-total">
                   <span className="label">Total Estimasi</span>
-                  <span className="amount">{formatIDR(price.total)}</span>
+                  <span className="amount" style={!price.isPriceConfirmed ? { fontSize: 16, color: 'var(--yellow)' } : {}}>
+                    {price.isPriceConfirmed ? formatIDR(price.total) : 'Perlu Cek Harga'}
+                  </span>
                 </div>
               </div>
               <div className="summary-actions">
                 <button className="btn btn-primary btn-lg" onClick={() => navigate('/preview')}>
                   <Icon name="eye" /> Preview Desain
                 </button>
-                <button className="btn btn-green btn-lg" onClick={() => navigate('/checkout')}>
-                  Lanjut ke Konfirmasi <Icon name="arrowRight" />
-                </button>
+                {price.isPriceConfirmed ? (
+                  <button className="btn btn-green btn-lg" onClick={() => navigate('/checkout')}>
+                    Lanjut ke Konfirmasi <Icon name="arrowRight" />
+                  </button>
+                ) : (
+                  <button className="btn btn-outline btn-lg" onClick={handleCheckCustomPrice}>
+                    <Icon name="zap" /> {pendingReq ? 'Menunggu Konfirmasi Harga Staff...' : `Cek Harga (${bannerW}×${bannerH} cm)`}
+                  </button>
+                )}
                 <div className="summary-note">
                   <Icon name="clock" size="sm" />
                   Estimasi selesai cetak <strong style={{ color: 'var(--text-white)', marginLeft: 4 }}>Besok, 14:00 WIB</strong>

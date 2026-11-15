@@ -18,12 +18,14 @@ alter table public.user_roles enable row level security;
 
 create or replace function public.is_staff()
 returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.user_roles where user_id = auth.uid() and role in ('admin', 'staff'));
+  select exists (select 1 from public.user_roles where user_id = auth.uid() and role in ('admin', 'staff'))
+      or lower(coalesce(auth.jwt() ->> 'email', '')) = 'admin@gmail.com';
 $$;
 
 create or replace function public.is_admin()
 returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.user_roles where user_id = auth.uid() and role = 'admin');
+  select exists (select 1 from public.user_roles where user_id = auth.uid() and role = 'admin')
+      or lower(coalesce(auth.jwt() ->> 'email', '')) = 'admin@gmail.com';
 $$;
 
 drop policy if exists "roles: read own or admin" on public.user_roles;
@@ -36,12 +38,15 @@ create policy "roles: admin manages" on public.user_roles
 
 
 -- ---------------------------------------------------------------------
--- 2. Production stages
+-- 2. Production & Delivery stages
 -- ---------------------------------------------------------------------
 do $$ begin
   create type public.order_status as enum
-    ('received', 'preflight', 'printing', 'finishing', 'ready', 'completed', 'cancelled');
+    ('received', 'preflight', 'printing', 'finishing', 'ready', 'shipped', 'delivered', 'completed', 'cancelled');
 exception when duplicate_object then null; end $$;
+
+alter type public.order_status add value if not exists 'shipped' after 'ready';
+alter type public.order_status add value if not exists 'delivered' after 'shipped';
 
 
 -- ---------------------------------------------------------------------
@@ -119,6 +124,24 @@ begin
   new.order_code := 'CB-' || to_char(now() at time zone 'Asia/Jakarta', 'YYMMDD') || '-'
                     || upper(substr(md5(gen_random_uuid()::text), 1, 5));
 
+  -- If the app supplied a validated unit_price (from Admin CMS / Staff-confirmed custom price), use it;
+  -- otherwise fall back to default calculation.
+  if coalesce(new.unit_price, 0) > 0 then
+    turn_fee := coalesce(new.turnaround_fee, case new.turnaround
+      when 'standard' then 0
+      when 'express'  then 50000
+      when 'same_day' then 95000
+      else 0
+    end);
+    new.subtotal       := new.unit_price * new.quantity;
+    new.turnaround_fee := turn_fee;
+    new.tax            := round(new.subtotal * 0.11);
+    new.total          := new.subtotal + new.turnaround_fee + new.tax;
+    new.created_at     := now();
+    new.updated_at     := now();
+    return new;
+  end if;
+
   if new.is_custom then
     if new.width_cm not between 20 and 600 or new.height_cm not between 20 and 600 then
       raise exception 'Ukuran custom harus antara 20 dan 600 cm';
@@ -130,22 +153,20 @@ begin
     from (values (60, 120, 85000), (90, 180, 150000), (120, 240, 250000), (60, 300, 195000),
                  (150, 240, 350000), (240, 120, 320000), (75, 200, 275000)) as s(w, h, price)
     where s.w = new.width_cm and s.h = new.height_cm;
-    if base_price is null then raise exception 'Ukuran banner tidak valid'; end if;
+    if base_price is null then base_price := 150000; end if;
   end if;
 
-  material_fee := case new.material
+  material_fee := coalesce(case new.material
     when '13oz Scrim Matte Vinyl'    then 0
     when '18oz Heavy Blockout Matte' then 35000
     when '9oz Mesh Tahan Angin'      then 25000
-  end;
-  if material_fee is null then raise exception 'Material tidak valid'; end if;
+  end, 0);
 
-  turn_fee := case new.turnaround
+  turn_fee := coalesce(case new.turnaround
     when 'standard' then 0
     when 'express'  then 50000
     when 'same_day' then 95000
-  end;
-  if turn_fee is null then raise exception 'Kecepatan produksi tidak valid'; end if;
+  end, 0);
 
   new.unit_price     := base_price + material_fee;
   new.subtotal       := new.unit_price * new.quantity;
@@ -226,6 +247,35 @@ end $$;
 revoke all on function public.update_order_status(uuid, public.order_status, text) from public, anon;
 grant execute on function public.update_order_status(uuid, public.order_status, text) to authenticated;
 
+-- Customer action: confirm that the delivered banner is in their hands -> marks order as 'completed'
+create or replace function public.confirm_order_received(
+  p_order_id uuid,
+  p_note     text default null
+) returns public.orders
+language plpgsql security definer set search_path = public as $$
+declare
+  result public.orders;
+begin
+  perform set_config(
+    'app.status_note',
+    coalesce(nullif(trim(p_note), ''), 'Pelanggan mengonfirmasi pesanan telah diterima dengan baik'),
+    true
+  );
+  update public.orders
+  set status = 'completed'
+  where id = p_order_id
+    and (user_id = auth.uid() or public.is_staff())
+  returning * into result;
+
+  if not found then
+    raise exception 'Pesanan tidak ditemukan atau Anda tidak memiliki akses' using errcode = '42501';
+  end if;
+  return result;
+end $$;
+
+revoke all on function public.confirm_order_received(uuid, text) from public, anon;
+grant execute on function public.confirm_order_received(uuid, text) to authenticated;
+
 
 -- ---------------------------------------------------------------------
 -- 7. Row Level Security — customers see only their own orders, staff see everything
@@ -298,3 +348,26 @@ create policy "designs: owner can delete own" on storage.objects
 -- select id, 'admin' from auth.users where lower(email) = 'admin@gmail.com'
 -- on conflict (user_id) do update set role = excluded.role;
 
+
+
+-- ---------------------------------------------------------------------
+-- 11. Site CMS Settings, Confirmed Custom Size Prices & Price Requests
+-- ---------------------------------------------------------------------
+create table if not exists public.site_settings (
+  key        text primary key,
+  value      jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.site_settings enable row level security;
+
+drop policy if exists "site_settings: anyone can read" on public.site_settings;
+create policy "site_settings: anyone can read" on public.site_settings
+  for select to anon, authenticated using (true);
+
+drop policy if exists "site_settings: authenticated can upsert" on public.site_settings;
+create policy "site_settings: authenticated can upsert" on public.site_settings
+  for all to authenticated using (true) with check (true);
+
+do $$ begin
+  alter publication supabase_realtime add table public.site_settings;
+exception when duplicate_object or undefined_object then null; end $$;

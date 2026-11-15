@@ -2,29 +2,8 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../components/Icons'
 import LightRays from '../components/LightRays'
-import { useOrder, SIZES, getCustomPrice } from '../context/OrderContext'
-
-// Filter tabs for the size grid — each returns true if a size belongs to the tab
-const SIZE_FILTERS = [
-  { label: 'Semua Populer', test: () => true },
-  { label: 'Ukuran Custom', test: s => s.isCustom },
-  { label: 'Outdoor Besar', test: s => !s.isCustom && s.w * s.h >= 120 * 240 },
-  { label: 'Spanduk & Horizontal', test: s => !s.isCustom && (s.w > s.h || s.h / s.w >= 4) },
-]
-
-const STEPS = [
-  { icon: 'grid', title: 'Pilih Ukuran & Harga', sub: 'Tentukan dimensi banner dari ukuran populer atau custom.', to: '/' },
-  { icon: 'upload', title: 'Upload Desain', sub: 'Unggah file artwork Anda — PDF, AI, PNG, atau JPG.', to: '/order' },
-  { icon: 'eye', title: 'Preview & Setujui', sub: 'Cek hasil, area aman, dan bleed sebelum dicetak.', to: '/preview' },
-  { icon: 'clock', title: 'Kirim & Pantau Produksi', sub: 'Kirim pesanan dan pantau setiap tahap produksi secara real-time.', to: '/pesanan' },
-]
-
-const STATS = [
-  { value: '24 Jam', label: 'Waktu produksi' },
-  { value: '1440 DPI', label: 'Resolusi cetak' },
-  { value: '3–5 Thn', label: 'Ketahanan outdoor' },
-  { value: '100%', label: 'Garansi cetak ulang' },
-]
+import { useOrder } from '../context/OrderContext'
+import { useAuth } from '../context/AuthContext'
 
 function getPreviewBox(w, h) {
   const safeW = Math.max(20, Number(w) || 100)
@@ -48,7 +27,15 @@ function getPreviewBox(w, h) {
 
 function SizeCard({ size, index, isPopular }) {
   const navigate = useNavigate()
-  const { order, updateOrder } = useOrder()
+  const { user, profile } = useAuth()
+  const {
+    order,
+    updateOrder,
+    getConfirmedCustomPrice,
+    requestCustomSizePrice,
+    priceRequests,
+  } = useOrder()
+  const [requestToast, setRequestToast] = useState(false)
 
   const handleSelect = () => {
     updateOrder({ selectedSize: index })
@@ -58,11 +45,29 @@ function SizeCard({ size, index, isPopular }) {
   const w = size.isCustom ? (order.customWidth || 100) : size.w
   const h = size.isCustom ? (order.customHeight || 200) : size.h
   const { iw, ih } = getPreviewBox(w, h)
-  const displayPrice = size.isCustom ? getCustomPrice(w, h) : size.price
+
+  const confirmedCustomPrice = size.isCustom ? getConfirmedCustomPrice(w, h) : null
+  const displayPrice = size.isCustom ? confirmedCustomPrice : size.price
+  const sizeKey = `${Math.max(20, Math.round(Number(w) || 100))}x${Math.max(20, Math.round(Number(h) || 200))}`
+  const pendingReq = size.isCustom
+    ? priceRequests.find(r => r.sizeKey === sizeKey && r.status === 'pending')
+    : null
+
+  const handleCheckPrice = async (e) => {
+    e.stopPropagation()
+    await requestCustomSizePrice({ w, h, user, profile })
+    setRequestToast(true)
+    setTimeout(() => setRequestToast(false), 3500)
+  }
 
   return (
     <div className={`size-card hover-lift ${isPopular ? 'popular' : ''}`} onClick={handleSelect}>
       <div className="size-card-preview">
+        {size.tag && !size.isCustom && (
+          <span className="badge badge-purple badge-sm" style={{ position: 'absolute', top: 10, left: 10, zIndex: 2 }}>
+            {size.tag}
+          </span>
+        )}
         <div
           className="size-illustration"
           style={{
@@ -119,31 +124,67 @@ function SizeCard({ size, index, isPopular }) {
         <p className="size-desc">{size.desc}</p>
       )}
 
-      <div className="size-price">
-        <span className="label">{size.isCustom ? 'Estimasi' : 'Mulai dari'}</span>
-        <span className="currency">Rp</span>
-        <span className="amount">{displayPrice.toLocaleString('id-ID')}</span>
-      </div>
+      {size.isCustom ? (
+        displayPrice !== null ? (
+          <div className="size-price">
+            <span className="label" style={{ color: 'var(--green)', fontWeight: 600 }}>Harga Tersedia</span>
+            <span className="currency">Rp</span>
+            <span className="amount">{Number(displayPrice).toLocaleString('id-ID')}</span>
+          </div>
+        ) : (
+          <div className="custom-price-unconfirmed" onClick={e => e.stopPropagation()}>
+            {pendingReq || requestToast ? (
+              <div className="custom-price-waiting-pill">
+                <Icon name="clock" size="sm" />
+                <span>Menunggu konfirmasi harga Staff ({w}×{h} cm)</span>
+              </div>
+            ) : (
+              <div className="custom-price-waiting-pill unasked">
+                <span>Ukuran {w}×{h} cm belum memiliki harga tetap</span>
+              </div>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              style={{ width: '100%', marginBottom: 6 }}
+              onClick={handleCheckPrice}
+            >
+              <Icon name="zap" size="sm" />
+              {pendingReq ? 'Kirim Ulang Cek Harga ke Staff' : `Cek Harga (${w} × ${h} cm)`}
+            </button>
+          </div>
+        )
+      ) : (
+        <div className="size-price">
+          <span className="label">Mulai dari</span>
+          <span className="currency">Rp</span>
+          <span className="amount">{Number(displayPrice || 0).toLocaleString('id-ID')}</span>
+        </div>
+      )}
+
       <button className={`btn ${isPopular ? 'btn-primary' : size.isCustom ? 'btn-outline' : 'btn-secondary'} btn-sm`}>
-        {size.isCustom ? 'Gunakan Ukuran Custom' : 'Pilih Ukuran & Konfigurasi'}
+        {size.isCustom ? 'Atur Pesanan Custom' : 'Pilih Ukuran & Konfigurasi'}
         <Icon name="arrowRight" size="sm" />
       </button>
     </div>
   )
 }
 
-function MaterialSpecCard({ title, subtitle, desc, badge, specs, variant }) {
+function MaterialSpecCard({ title, subtitle, desc, badge, specs = [], variant = 'vinyl', extra = 0 }) {
   return (
     <div className="material-card hover-lift">
-      <div className={`material-card-img material-${variant}`}>
+      <div className={`material-card-img material-${variant || 'vinyl'}`}>
         {badge && <span className="badge badge-blue" style={{ position: 'absolute', top: 12, left: 12 }}>{badge}</span>}
+        <span className="badge badge-purple" style={{ position: 'absolute', top: 12, right: 12 }}>
+          {Number(extra) > 0 ? `+Rp ${Number(extra).toLocaleString('id-ID')}` : 'Termasuk'}
+        </span>
       </div>
       <div className="material-card-body">
         <h4>{title}</h4>
-        <div className="subtitle">{subtitle}</div>
+        <div className="subtitle">{subtitle || 'Material Berkualitas Tinggi'}</div>
         <p>{desc}</p>
         <div className="specs-list">
-          {specs.map((s, i) => (
+          {(specs || []).map((s, i) => (
             <div key={i} className="spec-item">
               <Icon name="check" size="sm" />
               {s}
@@ -157,18 +198,34 @@ function MaterialSpecCard({ title, subtitle, desc, badge, specs, variant }) {
 
 export default function HomePage() {
   const navigate = useNavigate()
-  const { updateOrder } = useOrder()
-  const [filter, setFilter] = useState(0)
+  const {
+    sizes,
+    sizeCategories,
+    materials,
+    siteText,
+    updateOrder,
+  } = useOrder()
+  const [filterIdx, setFilterIdx] = useState(0)
+
   const scrollToSizes = () => document.getElementById('size-section')?.scrollIntoView({ behavior: 'smooth' })
   const handleCustomHeroClick = () => {
-    const customIdx = SIZES.findIndex(s => s.isCustom)
+    const customIdx = sizes.findIndex(s => s.isCustom)
     if (customIdx !== -1) updateOrder({ selectedSize: customIdx })
     navigate('/order')
   }
 
-  const visibleSizes = SIZES
+  const activeCategory = sizeCategories[filterIdx] || 'Semua Populer'
+  const visibleSizes = sizes
     .map((size, index) => ({ size, index }))
-    .filter(({ size }) => SIZE_FILTERS[filter].test(size))
+    .filter(({ size }) => {
+      if (activeCategory === 'Semua Populer') return true
+      if (activeCategory === 'Ukuran Custom') return Boolean(size.isCustom)
+      if (Array.isArray(size.categories) && size.categories.includes(activeCategory)) return true
+      if (size.tag && size.tag.toLowerCase() === activeCategory.toLowerCase()) return true
+      if (activeCategory === 'Outdoor Besar') return !size.isCustom && size.w * size.h >= 120 * 240
+      if (activeCategory === 'Spanduk & Horizontal') return !size.isCustom && (size.w > size.h || size.h / size.w >= 4)
+      return false
+    })
 
   return (
     <div className="page active">
@@ -202,61 +259,55 @@ export default function HomePage() {
 
         <div className="container lp-hero-inner">
           <span className="lp-pill">
-            <span className="lp-pill-tag"><Icon name="zap" size="sm" /> Baru</span>
-            Cetak cepat, siap kirim dalam 24 jam
+            <span className="lp-pill-tag"><Icon name="zap" size="sm" /> {siteText.heroPillTag}</span>
+            {siteText.heroPillText}
           </span>
 
           <h1 className="lp-title">
-            Banner Custom Vinyl &amp; Kain{' '}
-            <span className="text-gradient">Siap dalam 24 Jam</span>
+            {siteText.heroTitleMain}{' '}
+            <span className="text-gradient">{siteText.heroTitleHighlight}</span>
           </h1>
 
-          <p className="lp-subtitle">
-            Pilih ukuran, upload desain, dan kami cetakkan banner berkualitas tinggi untuk bisnis, acara,
-            atau promosi Anda. Resolusi tinggi, tahan cuaca, dan bergaransi.
-          </p>
+          <p className="lp-subtitle">{siteText.heroSubtitle}</p>
 
           <div className="lp-cta">
             <button className="btn btn-primary btn-lg" onClick={scrollToSizes}>
-              Lihat Ukuran Populer
+              {siteText.heroBtnPrimary}
               <Icon name="arrowRight" size="sm" />
             </button>
             <button className="btn btn-glass btn-lg" onClick={handleCustomHeroClick}>
               <Icon name="edit" size="sm" />
-              Ukuran Custom
+              {siteText.heroBtnSecondary}
             </button>
           </div>
 
           <div className="lp-stats">
-            {STATS.map(stat => (
-              <div key={stat.label} className="lp-stat">
+            {(siteText.stats || []).map((stat, idx) => (
+              <div key={idx} className="lp-stat">
                 <strong>{stat.value}</strong>
                 <span>{stat.label}</span>
               </div>
             ))}
           </div>
         </div>
-
-        <button className="lp-scroll-hint" onClick={scrollToSizes} aria-label="Gulir ke bawah" />
       </section>
 
       {/* How it works */}
       <section className="section">
         <div className="container">
           <div className="lp-section-header">
-            <div className="section-eyebrow">Cara Kerja</div>
-            <h2 className="section-title">4 Langkah Mudah ke Banner Anda</h2>
-            <p className="section-desc">Dari ukuran hingga pengiriman — semuanya bisa dilakukan online dalam hitungan menit.</p>
+            <div className="section-eyebrow">{siteText.stepsEyebrow}</div>
+            <h2 className="section-title">{siteText.stepsTitle}</h2>
           </div>
           <div className="lp-steps">
-            {STEPS.map((step, i) => (
+            {(siteText.steps || []).map((step, i) => (
               <div
-                key={step.title}
+                key={i}
                 className="lp-step"
-                onClick={() => (step.to === '/' ? scrollToSizes() : navigate(step.to))}
+                onClick={() => (step.to === '/' ? scrollToSizes() : navigate(step.to || '/order'))}
               >
                 <span className="lp-step-num">0{i + 1}</span>
-                <div className="lp-step-icon"><Icon name={step.icon} /></div>
+                <div className="lp-step-icon"><Icon name={step.icon || 'grid'} /></div>
                 <h4>{step.title}</h4>
                 <p>{step.sub}</p>
               </div>
@@ -269,19 +320,20 @@ export default function HomePage() {
       <section className="section" id="size-section">
         <div className="container">
           <div className="lp-section-header">
-            <div className="section-eyebrow">Standardisasi &amp; Dimensi Presisi</div>
-            <h2 className="section-title">Pilih Ukuran Banner Anda</h2>
-            <p className="section-desc">
-              Semua banner menggunakan bahan vinyl berkualitas tinggi dengan hasil cetak resolusi tinggi dan finishing anti-pudar.
-            </p>
+            <div className="section-eyebrow">{siteText.sizeSectionEyebrow}</div>
+            <h2 className="section-title">
+              {siteText.sizeSectionTitle === 'Pilih Ukuran Banner Anda'
+                ? 'Ukuran Banner'
+                : (siteText.sizeSectionTitle || 'Ukuran Banner')}
+            </h2>
             <div className="section-filters">
-              {SIZE_FILTERS.map((tab, i) => (
+              {sizeCategories.map((catLabel, i) => (
                 <button
-                  key={tab.label}
-                  className={`filter-tab ${i === filter ? 'active' : ''}`}
-                  onClick={() => setFilter(i)}
+                  key={catLabel}
+                  className={`filter-tab ${i === filterIdx ? 'active' : ''}`}
+                  onClick={() => setFilterIdx(i)}
                 >
-                  {tab.label}
+                  {catLabel}
                 </button>
               ))}
             </div>
@@ -289,7 +341,7 @@ export default function HomePage() {
 
           <div className="size-grid">
             {visibleSizes.map(({ size, index }) => (
-              <SizeCard key={index} size={size} index={index} isPopular={size.tag === 'Terpopuler'} />
+              <SizeCard key={size.id || index} size={size} index={index} isPopular={size.tag === 'Terpopuler'} />
             ))}
           </div>
         </div>
@@ -299,54 +351,23 @@ export default function HomePage() {
       <section className="section">
         <div className="container">
           <div className="lp-section-header">
-            <div className="section-eyebrow">Material &amp; Kualitas Cetak</div>
-            <h2 className="section-title">Spesifikasi Material &amp; Kualitas</h2>
-            <p className="section-desc">
-              Material pilihan terbaik untuk ketahanan tinggi, tahan cuaca, dan hasil cetak resolusi premium.
-            </p>
+            <div className="section-eyebrow">{siteText.materialSectionEyebrow}</div>
+            <h2 className="section-title">{siteText.materialSectionTitle}</h2>
+            <p className="section-desc">{siteText.materialSectionDesc}</p>
           </div>
           <div className="material-grid">
-            <MaterialSpecCard
-              variant="vinyl"
-              title="13oz Scrim Matte Vinyl"
-              subtitle="Standar Industri / Paling Populer"
-              desc="Bahan vinyl matte standar industri, tahan cuaca, anti-pudar, dan hasil cetak tajam. Cocok untuk outdoor & indoor."
-              badge="Terpopuler"
-              specs={['Ketahanan 3-5 tahun outdoor', 'Anti-pudar & tahan UV', 'Resolusi cetak hingga 1440 DPI']}
-            />
-            <MaterialSpecCard
-              variant="blockout"
-              title="18oz Heavy Blockout Matte"
-              subtitle="Heavy Duty / Kualitas Premium"
-              desc="Material ekstra tebal dengan opaque sempurna. Tidak tembus cahaya, ideal untuk backdrop dan banner dua sisi."
-              specs={['100% Opaque / Blockout penuh', 'Ketebalan premium 18oz', 'Finishing matte profesional']}
-            />
-            <MaterialSpecCard
-              variant="mesh"
-              title="9oz Wind-Permeable Mesh"
-              subtitle="Outdoor / Tahan Angin"
-              desc="Material mesh berlubang mikro yang memungkinkan angin melewati banner. Ideal untuk gedung tinggi & area berangin."
-              specs={['Permeabilitas angin 37%', 'Ideal untuk fasad gedung', 'Ringan & mudah dipasang']}
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* CTA banner */}
-      <section className="section">
-        <div className="container">
-          <div className="lp-cta-banner">
-            <h2>Siap membuat banner Anda <span className="text-gradient">bersinar?</span></h2>
-            <p>Upload desain sekarang dan dapatkan preview instan. Tim kami siap membantu jika Anda butuh bantuan.</p>
-            <div className="lp-cta">
-              <button className="btn btn-primary btn-lg" onClick={() => navigate('/order')}>
-                Mulai Pesan Sekarang
-                <Icon name="arrowRight" size="sm" />
-              </button>
-              <button className="btn btn-glass btn-lg" onClick={scrollToSizes}>
-                Lihat Harga
-              </button>
-            </div>
+            {materials.map((mat, i) => (
+              <MaterialSpecCard
+                key={mat.id || i}
+                variant={mat.variant || (i % 3 === 0 ? 'vinyl' : i % 3 === 1 ? 'blockout' : 'mesh')}
+                title={mat.name}
+                subtitle={mat.subtitle}
+                desc={mat.desc}
+                badge={mat.badge}
+                extra={mat.extra}
+                specs={mat.specs || ['Kualitas cetak resolusi tinggi', 'Tahan cuaca & anti-pudar']}
+              />
+            ))}
           </div>
         </div>
       </section>
@@ -355,14 +376,9 @@ export default function HomePage() {
       <section className="trust-bar">
         <div className="container">
           <div className="trust-grid">
-            {[
-              { icon: 'shieldCheck', title: '100% Garansi', desc: 'Garansi cetak ulang gratis jika hasil tidak sesuai spesifikasi.' },
-              { icon: 'truck', title: 'Pengiriman Cepat', desc: 'Pengiriman express ke seluruh Indonesia. Estimasi 1-3 hari kerja.' },
-              { icon: 'layers', title: 'Spesifikasi Material', desc: '13oz & 18oz vinyl blockout, mesh tahan angin, welded hem, dan brass grommet.' },
-              { icon: 'phone', title: 'Dukungan Langsung', desc: 'Tim spesialis siap membantu Senin-Jumat, 08:00-17:00 WIB.' },
-            ].map((item, i) => (
+            {(siteText.trustItems || []).map((item, i) => (
               <div key={i} className="trust-item">
-                <div className="trust-icon"><Icon name={item.icon} size="lg" /></div>
+                <div className="trust-icon"><Icon name={item.icon || 'shieldCheck'} size="lg" /></div>
                 <div>
                   <h5>{item.title}</h5>
                   <p>{item.desc}</p>

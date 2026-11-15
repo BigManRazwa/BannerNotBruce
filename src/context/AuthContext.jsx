@@ -55,13 +55,47 @@ export function AuthProvider({ children }) {
 
   // Staff / admin role (null for regular customers). Table is created by supabase/schema.sql.
   const [role, setRole] = useState(null)
+  const [staffEntry, setStaffEntry] = useState(null)
+
   useEffect(() => {
-    if (!user) { setRole(null); return }
+    if (!user) {
+      setRole(null)
+      setStaffEntry(null)
+      return
+    }
     let cancelled = false
+    const emailLower = user.email?.toLowerCase() || ''
+
+    // Check localStorage staff_accounts configured via Admin Dashboard
+    const checkLocalStaff = () => {
+      try {
+        const list = JSON.parse(localStorage.getItem('cetakbanner:staff_accounts_v1') || '[]')
+        const match = Array.isArray(list) ? list.find(s => s.email?.toLowerCase() === emailLower) : null
+        if (!cancelled) setStaffEntry(match || null)
+      } catch { /* ignore */ }
+    }
+    checkLocalStaff()
+
     supabase.from('user_roles').select('role').eq('user_id', user.id).maybeSingle()
-      .then(({ data }) => { if (!cancelled) setRole(data?.role ?? null) })
-    return () => { cancelled = true }
-  }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+      .then(({ data }) => { if (!cancelled && data?.role) setRole(data.role) })
+
+    supabase.from('site_settings').select('value').eq('key', 'staff_accounts').maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled && Array.isArray(data?.value)) {
+          const match = data.value.find(s => s.email?.toLowerCase() === emailLower)
+          if (match) setStaffEntry(match)
+        }
+      })
+
+    const onStorage = (e) => {
+      if (e.key === 'cetakbanner:staff_accounts_v1') checkLocalStaff()
+    }
+    window.addEventListener('storage', onStorage)
+    return () => {
+      cancelled = true
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [user?.id, user?.email])
 
   const signIn = async (email, password) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password })
@@ -133,9 +167,24 @@ export function AuthProvider({ children }) {
   }
 
   const isEmailAdmin = user?.email?.toLowerCase() === 'admin@gmail.com'
-  const effectiveRole = role || (isEmailAdmin ? 'admin' : null)
+  const effectiveRole = isEmailAdmin ? 'admin' : (role || (staffEntry ? 'staff' : null))
   const isStaff = effectiveRole === 'staff' || effectiveRole === 'admin'
   const isAdmin = effectiveRole === 'admin'
+  const staffPermissions = isAdmin
+    ? {
+        manage_orders: true,
+        confirm_custom_price: true,
+        download_files: true,
+        manage_catalog: true,
+        delete_orders: true,
+      }
+    : (staffEntry?.permissions || {
+        manage_orders: true,
+        confirm_custom_price: true,
+        download_files: true,
+        manage_catalog: false,
+        delete_orders: false,
+      })
   const profile = readProfile(user)
   const isProfileComplete = isStaff || hasCompleteProfile(user)
 
@@ -143,7 +192,7 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider
       value={{
         user, session, loading, profile, isProfileComplete,
-        role: effectiveRole, isStaff, isAdmin,
+        role: effectiveRole, isStaff, isAdmin, staffPermissions,
         signIn, signUp, signInWithGoogle, signOut, resetPassword, updateProfile,
       }}
     >

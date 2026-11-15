@@ -8,16 +8,26 @@ import { TURNAROUNDS } from '../lib/orderStatus'
 
 export default function CheckoutPage() {
   const navigate = useNavigate()
-  const { order, getPrice, resetOrder } = useOrder()
+  const {
+    order,
+    getPrice,
+    resetOrder,
+    sizes,
+    materials,
+    grommets,
+    turnarounds,
+    requestCustomSizePrice,
+  } = useOrder()
   const { user, profile } = useAuth()
   const price = getPrice()
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [priceReqSent, setPriceReqSent] = useState(false)
 
-  const size = order.selectedSize !== null ? SIZES[order.selectedSize] : SIZES[1]
-  const material = MATERIALS[order.selectedMaterial] || MATERIALS[0]
-  const grommet = GROMMETS[order.selectedGrommet] || GROMMETS[0]
-  const turnaround = TURNAROUNDS[order.selectedTurnaround] || TURNAROUNDS[0]
+  const size = order.selectedSize !== null ? (sizes[order.selectedSize] || sizes[1]) : sizes[1]
+  const material = materials[order.selectedMaterial] || materials[0]
+  const grommet = grommets[order.selectedGrommet] || grommets[0]
+  const turnaround = turnarounds[order.selectedTurnaround] || turnarounds[0] || TURNAROUNDS[0]
   const hasDesign = !!(order.uploadedFile && order.uploadedFileUrl)
   const isImage = order.uploadedFile?.type?.startsWith('image/')
 
@@ -155,21 +165,37 @@ export default function CheckoutPage() {
               </div>
               <div className="summary-body">
                 <div className="summary-lines">
-                  <div className="summary-line"><span className="label">Harga per Pcs</span><span className="value">{formatIDR(price.unitPrice)}</span></div>
-                  <div className="summary-line"><span className="label">Subtotal ({order.quantity} Pcs)</span><span className="value">{formatIDR(price.subtotal)}</span></div>
-                  <div className="summary-line"><span className="label">Finishing &amp; Grommet</span><span className="value free">Termasuk</span></div>
+                  <div className="summary-line">
+                    <span className="label">Harga per Pcs</span>
+                    <span className="value">{price.isPriceConfirmed ? formatIDR(price.unitPrice) : 'Menunggu Staff'}</span>
+                  </div>
+                  <div className="summary-line">
+                    <span className="label">Subtotal ({order.quantity} Pcs)</span>
+                    <span className="value">{price.isPriceConfirmed ? formatIDR(price.subtotal) : '—'}</span>
+                  </div>
+                  <div className="summary-line">
+                    <span className="label">Finishing &amp; Grommet</span>
+                    <span className="value free">{price.grommetExtra > 0 ? formatIDR(price.grommetExtra) : 'Termasuk'}</span>
+                  </div>
                   {price.turnExtra > 0 && (
                     <div className="summary-line"><span className="label">Percepatan Produksi</span><span className="value">{formatIDR(price.turnExtra)}</span></div>
                   )}
-                  <div className="summary-line"><span className="label">Pajak (PPN 11%)</span><span className="value">{formatIDR(price.tax)}</span></div>
+                  <div className="summary-line">
+                    <span className="label">Pajak (PPN 11%)</span>
+                    <span className="value">{price.isPriceConfirmed ? formatIDR(price.tax) : '—'}</span>
+                  </div>
                 </div>
                 <hr className="summary-divider" />
                 <div className="summary-total" style={{ marginBottom: 4 }}>
                   <span className="label">Total</span>
-                  <span className="amount">{formatIDR(price.total)}</span>
+                  <span className="amount" style={!price.isPriceConfirmed ? { fontSize: 16, color: 'var(--yellow)' } : {}}>
+                    {price.isPriceConfirmed ? formatIDR(price.total) : 'Perlu Cek Harga'}
+                  </span>
                 </div>
                 <div style={{ fontSize: 11, color: 'var(--text-dim)', textAlign: 'right' }}>
-                  Pembayaran dikonfirmasi oleh tim kami via WhatsApp
+                  {price.isPriceConfirmed
+                    ? 'Pembayaran dikonfirmasi oleh tim kami via WhatsApp'
+                    : 'Klik Cek Harga agar Staff menentukan harga ukuran custom ini'}
                 </div>
               </div>
 
@@ -179,12 +205,37 @@ export default function CheckoutPage() {
                     <Icon name="x" size="sm" /><span>{error}</span>
                   </div>
                 )}
-                <button className="btn btn-primary btn-lg" onClick={handleSubmit} disabled={!hasDesign || submitting}
-                  style={!hasDesign ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}>
-                  {submitting
-                    ? <><span className="login-spinner" style={{ width: 18, height: 18 }} /> Mengirim pesanan...</>
-                    : <><Icon name="checkCircle" /> Kirim Pesanan</>}
-                </button>
+                {!price.isPriceConfirmed ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-lg"
+                    onClick={async () => {
+                      await requestCustomSizePrice({
+                        w: order.customWidth || 100,
+                        h: order.customHeight || 200,
+                        user,
+                        profile,
+                      })
+                      setPriceReqSent(true)
+                    }}
+                  >
+                    <Icon name="zap" />
+                    {priceReqSent
+                      ? 'Menunggu Konfirmasi Harga Staff...'
+                      : `Cek Harga (${order.customWidth || 100}×${order.customHeight || 200} cm)`}
+                  </button>
+                ) : (
+                  <button
+                    className="btn btn-primary btn-lg"
+                    onClick={handleSubmit}
+                    disabled={!hasDesign || submitting}
+                    style={!hasDesign ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+                  >
+                    {submitting
+                      ? <><span className="login-spinner" style={{ width: 18, height: 18 }} /> Mengirim pesanan...</>
+                      : <><Icon name="checkCircle" /> Kirim Pesanan</>}
+                  </button>
+                )}
                 <button className="btn btn-secondary" onClick={() => navigate('/preview')} disabled={submitting}>
                   <Icon name="arrowLeft" size="sm" /> Kembali ke Preview
                 </button>

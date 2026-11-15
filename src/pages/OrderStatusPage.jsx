@@ -3,7 +3,7 @@ import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import Icon from '../components/Icons'
 import { PageLoader } from '../components/RequireAuth'
 import { formatIDR } from '../context/OrderContext'
-import { getOrderByCode, getDesignUrl, subscribeToOrder } from '../lib/orders'
+import { getOrderByCode, getDesignUrl, subscribeToOrder, confirmOrderReceived } from '../lib/orders'
 import {
   ORDER_STAGES, STATUS_META, stageIndex, progressPercent, turnaroundLabel, formatDateTime,
 } from '../lib/orderStatus'
@@ -17,6 +17,9 @@ export default function OrderStatusPage() {
   const [error, setError] = useState('')
   const [designUrl, setDesignUrl] = useState(null)
   const [justCreated, setJustCreated] = useState(!!location.state?.justCreated)
+  const [confirmingReceipt, setConfirmingReceipt] = useState(false)
+  const [confirmNote, setConfirmNote] = useState('')
+  const [confirmError, setConfirmError] = useState('')
 
   const load = useCallback(async () => {
     try {
@@ -71,6 +74,25 @@ export default function OrderStatusPage() {
 
   const contact = order.contact || {}
   const dims = `${order.width_cm} × ${order.height_cm} cm${order.is_custom ? ' (Custom)' : ''}`
+  const isFromEmailConfirmLink = new URLSearchParams(location.search).get('confirm') === '1'
+  const canCustomerConfirm = order.status === 'delivered' || (isFromEmailConfirmLink && order.status === 'shipped')
+
+  const handleConfirmReceived = async () => {
+    if (confirmingReceipt) return
+    setConfirmingReceipt(true)
+    setConfirmError('')
+    try {
+      await confirmOrderReceived(
+        order.id,
+        confirmNote.trim() || 'Pelanggan telah mengonfirmasi barang sudah diterima di lokasi'
+      )
+      await load()
+    } catch (err) {
+      setConfirmError(err.message || 'Gagal mengonfirmasi penerimaan barang.')
+    } finally {
+      setConfirmingReceipt(false)
+    }
+  }
 
   return (
     <div className="page active">
@@ -81,7 +103,7 @@ export default function OrderStatusPage() {
               <div className="preflight-badge">
                 <Link to="/pesanan" className="crumb-link">Pesanan Saya</Link> / JOB #{order.order_code}
               </div>
-              <h2>Status Produksi</h2>
+              <h2>Status Produksi &amp; Pengiriman</h2>
               <p className="checkout-desc">Dipesan {formatDateTime(order.created_at)} • Halaman ini diperbarui otomatis.</p>
             </div>
             <div className={`status-wip-pill tone-${meta.tone}`}>
@@ -90,6 +112,57 @@ export default function OrderStatusPage() {
             </div>
           </div>
         </div>
+
+        {/* Customer Delivery Arrival Confirmation Card */}
+        {canCustomerConfirm && (
+          <div className="customer-arrival-confirm-card">
+            <div className="arrival-confirm-header">
+              <div className="arrival-confirm-icon">
+                <Icon name="truck" size="lg" />
+              </div>
+              <div>
+                <h3>Pesanan Anda Telah Tiba di Lokasi Tujuan!</h3>
+                <p>
+                  Apakah banner pesanan <strong>#{order.order_code}</strong> ({dims}, {order.quantity} Pcs) sudah berada di tangan Anda dalam kondisi baik?
+                </p>
+              </div>
+            </div>
+            <div className="arrival-confirm-actions">
+              <input
+                type="text"
+                className="form-input arrival-note-input"
+                placeholder="Catatan penerimaan (opsional, contoh: Barang diterima lengkap & kondisi bagus)..."
+                value={confirmNote}
+                onChange={e => setConfirmNote(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-green btn-lg"
+                disabled={confirmingReceipt}
+                onClick={handleConfirmReceived}
+              >
+                <Icon name="checkCircle" />
+                {confirmingReceipt ? 'Mengonfirmasi...' : 'Ya, Barang Sudah Saya Terima (Selesai)'}
+              </button>
+            </div>
+            {confirmError && (
+              <div className="login-error" style={{ marginTop: 10, marginBottom: 0 }}>
+                <Icon name="x" size="sm" />
+                <span>{confirmError}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {order.status === 'completed' && (
+          <div className="status-banner success">
+            <Icon name="checkCircle" />
+            <div>
+              <strong>Pesanan Selesai — Barang Telah Diterima!</strong>
+              <p>Terima kasih telah mengonfirmasi penerimaan pesanan <b>#{order.order_code}</b>.</p>
+            </div>
+          </div>
+        )}
 
         {justCreated && (
           <div className="status-banner success">
