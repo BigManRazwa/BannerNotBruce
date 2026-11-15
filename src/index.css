@@ -3434,13 +3434,13 @@ img { max-width: 100%; display: block; }
 /* Clean Layouts */
 .admin-clean-split {
   display: grid;
-  grid-template-columns: 380px 1fr;
+  grid-template-columns: 380px minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
 @media (max-width: 1020px) {
   .admin-clean-split {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -3455,6 +3455,8 @@ img { max-width: 100%; display: block; }
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   padding: 20px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .admin-cms-card-head {
@@ -3556,11 +3558,15 @@ img { max-width: 100%; display: block; }
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
 }
 .admin-cms-field label {
   font-size: 11.5px;
   font-weight: 600;
   color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .admin-cms-field input,
 .admin-cms-field select,
@@ -3569,7 +3575,10 @@ img { max-width: 100%; display: block; }
 .admin-cms-inline-form select,
 .admin-tag-quick-form input,
 .admin-custom-quick-bar input {
-  padding: 8px 11px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 8px 10px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--bg-input);
@@ -3589,17 +3598,17 @@ img { max-width: 100%; display: block; }
 
 .admin-cms-row-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 .admin-cms-row-3 {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 .admin-cms-row-4 {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 .admin-cms-row-2.compact,
@@ -3610,7 +3619,7 @@ img { max-width: 100%; display: block; }
   .admin-cms-row-2,
   .admin-cms-row-3,
   .admin-cms-row-4 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -3831,12 +3840,12 @@ img { max-width: 100%; display: block; }
 /* 2-Column Clean Grid for Sizes & Grommets */
 .admin-sizes-clean-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
 @media (max-width: 960px) {
   .admin-sizes-clean-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -3852,6 +3861,8 @@ img { max-width: 100%; display: block; }
   border: 1px solid var(--border);
   background: var(--bg-secondary);
   transition: border-color var(--transition-fast);
+  min-width: 0;
+  overflow: hidden;
 }
 .admin-size-clean-card:hover {
   border-color: var(--border-light);
