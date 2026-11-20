@@ -5,15 +5,15 @@ import { useOrder, formatRp } from '../context/OrderContext'
 import Icon from './Icons'
 
 const navItems = [
-  { path: '/', icon: 'ruler', label: 'Ukuran Banner' },
-  { path: '/order', icon: 'edit', label: 'Pesan Custom', forceCustom: true },
-  { path: '/preview', icon: 'eye', label: 'Preview Desain' },
+  { path: '/', icon: 'ruler', textKey: 'navSizesLabel', fallback: 'Ukuran Banner' },
+  { path: '/order', icon: 'edit', textKey: 'navCustomLabel', fallback: 'Pesan Custom', forceCustom: true },
+  { path: '/preview', icon: 'eye', textKey: 'navPreviewLabel', fallback: 'Preview Desain' },
 ]
 
 export default function Navbar() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { user, profile, isStaff, isAdmin, signOut } = useAuth()
+  const { user, profile, isStaff, signOut } = useAuth()
   const {
     sizes,
     siteText,
@@ -86,9 +86,6 @@ export default function Navbar() {
   const displayName = profile?.full_name || user?.email?.split('@')[0] || ''
   const initial = displayName.charAt(0).toUpperCase()
 
-  // Pending count for Staff/Admin badge
-  const pendingCustomReqCount = (priceRequests || []).filter(r => r.status === 'pending').length
-
   // Newly confirmed custom price requests for this customer
   const confirmedNotifications = (priceRequests || []).filter(r => {
     if (r.status !== 'confirmed' || r.notifiedCustomer) return false
@@ -125,39 +122,10 @@ export default function Navbar() {
                   }}
                 >
                   <Icon name={item.icon} size="sm" />
-                  {item.label}
+                  {siteText?.[item.textKey] || item.fallback}
                 </a>
               </li>
             ))}
-
-            {isAdmin && (
-              <li>
-                <a
-                  className={location.pathname === '/admin' ? 'active' : ''}
-                  onClick={() => navigate('/admin')}
-                >
-                  <Icon name="shield" size="sm" />
-                  Dashboard Admin
-                </a>
-              </li>
-            )}
-
-            {isStaff && (
-              <li>
-                <a
-                  className={location.pathname === '/staff' ? 'active' : ''}
-                  onClick={() => navigate('/staff')}
-                >
-                  <Icon name="shieldCheck" size="sm" />
-                  Panel Staff
-                  {pendingCustomReqCount > 0 && (
-                    <span className="navbar-notif-dot" title={`${pendingCustomReqCount} Permintaan Cek Harga Custom`}>
-                      {pendingCustomReqCount}
-                    </span>
-                  )}
-                </a>
-              </li>
-            )}
           </ul>
 
           <div className="navbar-right">
@@ -192,18 +160,6 @@ export default function Navbar() {
                     </div>
                   </div>
                   <div className="profile-menu-divider" />
-                  {isAdmin && (
-                    <button id="profile-menu-admin" className="profile-menu-item" role="menuitem" onClick={() => navigate('/admin')}>
-                      <Icon name="shield" size="sm" />
-                      Dashboard Admin &amp; CMS
-                    </button>
-                  )}
-                  {isStaff && (
-                    <button id="profile-menu-staff" className="profile-menu-item" role="menuitem" onClick={() => navigate('/staff')}>
-                      <Icon name="shieldCheck" size="sm" />
-                      Panel Staff &amp; Cek Harga
-                    </button>
-                  )}
                   <button id="profile-menu-profile" className="profile-menu-item" role="menuitem" onClick={() => navigate('/profil')}>
                     <Icon name="user" size="sm" />
                     Profil &amp; Alamat

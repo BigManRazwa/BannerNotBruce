@@ -10,7 +10,7 @@ export default function LoginPage() {
   const location = useLocation()
   const isSignUp = location.pathname === '/signup'
   const cameFromOrder = location.state?.reason === 'order'
-  const { user, isStaff, signIn, signUp, signInWithGoogle } = useAuth()
+  const { user, isStaff, isAdmin, signIn, signUp, signInWithGoogle } = useAuth()
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -27,13 +27,28 @@ export default function LoginPage() {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Once signed in (email, sign-up, or already logged in) leave the login page.
-  // Admin / staff default to /admin; customers go to their saved destination or /.
+  // Admin ALWAYS redirects instantly to /admin; staff go to /staff; customers go to saved destination or /.
   useEffect(() => {
     if (!user) return
+    const isUserAdmin = isAdmin || user.email?.toLowerCase() === 'admin@gmail.com'
+    if (isUserAdmin) {
+      consumeReturnTo()
+      try {
+        sessionStorage.removeItem('cetakbanner:admin_viewing_site')
+        sessionStorage.removeItem('cetakbanner:staff_viewing_site')
+      } catch { /* ignore */ }
+      navigate('/admin', { replace: true })
+      return
+    }
+    if (isStaff) {
+      consumeReturnTo()
+      try { sessionStorage.removeItem('cetakbanner:staff_viewing_site') } catch { /* ignore */ }
+      navigate('/staff', { replace: true })
+      return
+    }
     const saved = consumeReturnTo()
-    const defaultDest = isStaff || user.email?.toLowerCase() === 'admin@gmail.com' ? '/admin' : '/'
-    navigate(saved || defaultDest, { replace: true })
-  }, [user, isStaff]) // eslint-disable-line react-hooks/exhaustive-deps
+    navigate(saved || '/', { replace: true })
+  }, [user, isStaff, isAdmin]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSubmit = async (e) => {
     e.preventDefault()

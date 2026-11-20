@@ -15,6 +15,7 @@ export default function OrderPage() {
     materials,
     grommets,
     turnarounds,
+    siteText,
     priceRequests,
     requestCustomSizePrice,
   } = useOrder()
@@ -90,8 +91,8 @@ export default function OrderPage() {
     <div className="page active">
       <div className="container">
         <div className="page-header">
-          <div className="breadcrumb">LANGKAH 2 DARI 4 — KUSTOMISASI PESANAN</div>
-          <h2>Terpilih: {sizeLabel} Banner Vinyl Premium</h2>
+          <div className="breadcrumb">{siteText?.orderPageEyebrow || 'LANGKAH 2 DARI 4 — KUSTOMISASI PESANAN'}</div>
+          <h2>Terpilih: {sizeLabel} {siteText?.orderPageTitleSuffix || 'Banner Vinyl Premium'}</h2>
         </div>
 
         <div className="order-layout">

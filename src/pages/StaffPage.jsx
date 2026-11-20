@@ -21,17 +21,26 @@ import {
   formatDateTime,
 } from '../lib/orderStatus'
 
-const FILTER_TABS = [
-  { key: 'all', label: 'Semua' },
-  { key: 'received', label: 'Diterima' },
-  { key: 'preflight', label: 'Preflight' },
-  { key: 'printing', label: 'Sedang Dicetak' },
-  { key: 'finishing', label: 'Finishing' },
-  { key: 'ready', label: 'Siap Dikirim' },
-  { key: 'shipped', label: 'Sedang Dikirim' },
-  { key: 'delivered', label: 'Tiba di Lokasi (Konfirmasi)' },
-  { key: 'completed', label: 'Selesai' },
-  { key: 'cancelled', label: 'Dibatalkan' },
+const ACTIVE_PROD_STATUSES = ['received', 'preflight', 'printing', 'finishing']
+const DELIVERY_STATUSES = ['ready', 'shipped', 'delivered']
+const ARCHIVE_STATUSES = ['completed', 'cancelled']
+
+const STAFF_NAV_GROUPS = [
+  {
+    group: 'PRODUKSI HARIAN',
+    items: [
+      { id: 'production', label: 'Antrean Cetak', icon: 'printer' },
+      { id: 'shipping', label: 'Kirim & Konfirmasi', icon: 'truck' },
+      { id: 'completed', label: 'Selesai & Riwayat', icon: 'checkCircle' },
+    ],
+  },
+  {
+    group: 'ARSIP & HARGA',
+    items: [
+      { id: 'folders', label: 'Folder Harian (.txt)', icon: 'folder' },
+      { id: 'custom_price', label: 'Cek Harga Custom', icon: 'zap' },
+    ],
+  },
 ]
 
 function makeDemoBannerSvg(title, subtitle, bg1, bg2, dims) {
@@ -44,15 +53,96 @@ function makeDemoBannerSvg(title, subtitle, bg1, bg2, dims) {
     </defs>
     <rect width="600" height="360" fill="url(#g)"/>
     <rect x="18" y="18" width="564" height="324" rx="10" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="2" stroke-dasharray="8 6"/>
-    <text x="300" y="145" text-anchor="middle" fill="#ffffff" font-family="Inter, Arial, sans-serif" font-size="34" font-weight="800">${title}</text>
-    <text x="300" y="190" text-anchor="middle" fill="#e9d5ff" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="600">${subtitle}</text>
-    <rect x="210" y="225" width="180" height="40" rx="20" fill="rgba(0,0,0,0.45)" stroke="rgba(255,255,255,0.4)"/>
-    <text x="300" y="250" text-anchor="middle" fill="#ffffff" font-family="monospace" font-size="15" font-weight="700">${dims}</text>
+    <text x="300" y="145" text-anchor="middle" fill="#ffffff" font-family="Inter, Arial, sans-serif" font-size="32" font-weight="800">${title}</text>
+    <text x="300" y="188" text-anchor="middle" fill="#e9d5ff" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="600">${subtitle}</text>
+    <rect x="210" y="224" width="180" height="40" rx="20" fill="rgba(0,0,0,0.45)" stroke="rgba(255,255,255,0.4)"/>
+    <text x="300" y="249" text-anchor="middle" fill="#ffffff" font-family="monospace" font-size="15" font-weight="700">${dims}</text>
   </svg>`
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
 }
 
 const DEMO_ORDERS = [
+  {
+    id: 'demo-3',
+    isDemo: true,
+    order_code: 'BCP-849215',
+    status: 'received',
+    size_name: '120 × 240 cm',
+    width_cm: 120,
+    height_cm: 240,
+    is_custom: false,
+    material: '18oz Heavy Blockout Matte',
+    grommet: 'Brass Grommet (Setiap 60 cm)',
+    turnaround: 'same_day',
+    quantity: 3,
+    unit_price: 285000,
+    subtotal: 855000,
+    turnaround_fee: 95000,
+    tax: 94050,
+    total: 1044050,
+    production_notes: 'URGENT untuk acara pembukaan besok pagi, warna merah logo pastikan cerah dan tidak patah.',
+    design_path: 'demo/expo-booth-120x240cm.jpg',
+    design_name: 'expo-booth-nusantara-120x240cm.jpg',
+    design_mime: 'image/jpeg',
+    design_size: 8420000,
+    demo_image_url: makeDemoBannerSvg('NUSANTARA EXPO', 'Main Booth Banner • Prioritas Hari Ini', '#311042', '#9333ea', '120 × 240 cm'),
+    created_at: new Date(Date.now() - 1000 * 60 * 18).toISOString(),
+    contact: {
+      full_name: 'Andi Wijaya',
+      company: 'Kopi Nusantara Group',
+      phone: '081122334455',
+      email: 'andi@kopinusantara.co.id',
+      address: 'Jl. Kemang Raya No. 12',
+      city: 'Jakarta Selatan',
+      province: 'DKI Jakarta',
+      postal_code: '12730',
+      address_notes: 'Ruko sebelah apotek',
+    },
+    order_events: [
+      { id: 'e0', status: 'received', note: 'Pesanan masuk — menunggu preflight & cetak', created_at: new Date(Date.now() - 1000 * 60 * 18).toISOString() },
+    ],
+  },
+  {
+    id: 'demo-4',
+    isDemo: true,
+    order_code: 'BCP-849209',
+    status: 'printing',
+    size_name: '60 × 300 cm',
+    width_cm: 60,
+    height_cm: 300,
+    is_custom: false,
+    material: '9oz Mesh Tahan Angin',
+    grommet: 'Pole Pocket (Atas & Bawah)',
+    turnaround: 'express',
+    quantity: 4,
+    unit_price: 220000,
+    subtotal: 880000,
+    turnaround_fee: 50000,
+    tax: 96800,
+    total: 1026800,
+    production_notes: 'Spanduk dipasang di jalan raya berangin, kantong tiang sisi kiri dan kanan.',
+    design_path: 'demo/spanduk-festival-60x300cm.jpg',
+    design_name: 'festival-kuliner-60x300cm.jpg',
+    design_mime: 'image/jpeg',
+    design_size: 5190000,
+    demo_image_url: makeDemoBannerSvg('FESTIVAL KULINER', 'Diskon Tenant 30% • Akhir Pekan Ini', '#172554', '#7c3aed', '60 × 300 cm'),
+    created_at: new Date(Date.now() - 1000 * 60 * 52).toISOString(),
+    contact: {
+      full_name: 'Rina Marlina',
+      company: 'Pasar Kreatif JKT',
+      phone: '085611223344',
+      email: 'rina@pasarkreatif.id',
+      address: 'Jl. Asia Afrika No. 10',
+      city: 'Bandung',
+      province: 'Jawa Barat',
+      postal_code: '40111',
+      address_notes: 'Kantor pengelola lantai 1',
+    },
+    order_events: [
+      { id: 'e0a', status: 'received', note: 'Pesanan diterima', created_at: new Date(Date.now() - 1000 * 60 * 52).toISOString() },
+      { id: 'e0b', status: 'printing', note: 'Sedang proses cetak di mesin UV #1', created_at: new Date(Date.now() - 1000 * 60 * 20).toISOString() },
+    ],
+  },
   {
     id: 'demo-1',
     isDemo: true,
@@ -172,6 +262,24 @@ function getOrderFolderName(order) {
   return `${order.order_code} - ${customerName}`
 }
 
+function getNextWorkflowStep(order) {
+  if (!order || order.status === 'cancelled' || order.status === 'completed') return null
+  if (order.status === 'received') return { key: 'preflight', btnLabel: 'Mulai Preflight', hint: 'Cek file & resolusi' }
+  if (order.status === 'preflight') return { key: 'printing', btnLabel: 'Mulai Cetak', hint: 'Kirim ke mesin printer' }
+  if (order.status === 'printing') return { key: 'finishing', btnLabel: 'Masuk Finishing', hint: 'Potong & grommet' }
+  if (order.status === 'finishing') return { key: 'ready', btnLabel: 'Siap Kirim', hint: 'Pindahkan ke antrean kurir' }
+  if (order.status === 'ready') return { key: 'shipped', btnLabel: 'Kirim Kurir', hint: 'Barang berangkat ke lokasi' }
+  if (order.status === 'shipped') return { key: 'delivered', btnLabel: 'Tiba & Kirim Email', hint: 'Konfirmasi tiba ke pelanggan' }
+  if (order.status === 'delivered') return { key: 'completed', btnLabel: 'Tandai Selesai', hint: 'Order selesai diterima' }
+  return null
+}
+
+function priorityWeight(turnaround) {
+  if (turnaround === 'same_day') return 0
+  if (turnaround === 'express') return 1
+  return 2
+}
+
 export function buildOrderDescriptionTxt(order) {
   const c = order.contact || {}
   const meta = STATUS_META[order.status] || STATUS_META.received
@@ -226,135 +334,174 @@ export function buildOrderDescriptionTxt(order) {
   ].join('\n')
 }
 
-function StaffOrderFolderCard({ order, dateKey, permissions, onRefresh }) {
-  const navigate = useNavigate()
-  const [expanded, setExpanded] = useState(true)
-  const [showFullTxt, setShowFullTxt] = useState(false)
-  const [copiedTxt, setCopiedTxt] = useState(false)
-  const [copiedConfirmLink, setCopiedConfirmLink] = useState(false)
-  const [emailSentToast, setEmailSentToast] = useState(false)
-  const [note, setNote] = useState('')
-  const [busyStatus, setBusyStatus] = useState(null)
-  const [error, setError] = useState('')
-  const [designUrl, setDesignUrl] = useState(order.demo_image_url || null)
+function useOrderDesignUrl(order) {
+  const [designUrl, setDesignUrl] = useState(order?.demo_image_url || null)
   const [loadingImg, setLoadingImg] = useState(false)
 
-  const canManageOrders = permissions?.manage_orders !== false
-  const canDownloadFiles = permissions?.download_files !== false
-  const canDeleteOrders = Boolean(permissions?.delete_orders)
-
-  const meta = STATUS_META[order.status] || STATUS_META.received
-  const currentIdx = stageIndex(order.status)
-  const isCancelled = order.status === 'cancelled'
-  const isCompleted = order.status === 'completed'
-  const folderName = getOrderFolderName(order)
-  const txtFileName = `detail-pesanan-${order.order_code}.txt`
-  const imgFileName = order.design_name || `desain-${order.order_code}-${order.width_cm}x${order.height_cm}cm.jpg`
-  const txtContent = useMemo(() => buildOrderDescriptionTxt(order), [order])
-  const emailData = useMemo(() => buildArrivalConfirmationEmail(order), [order])
-
   useEffect(() => {
+    if (!order) {
+      setDesignUrl(null)
+      return
+    }
     if (order.demo_image_url) {
       setDesignUrl(order.demo_image_url)
       return
     }
-    if (!order.design_path) return
+    if (!order.design_path) {
+      setDesignUrl(null)
+      return
+    }
     let cancelled = false
     setLoadingImg(true)
     getDesignUrl(order.design_path)
       .then(url => {
-        if (!cancelled && url) setDesignUrl(url)
+        if (!cancelled) setDesignUrl(url || null)
       })
       .finally(() => {
         if (!cancelled) setLoadingImg(false)
       })
     return () => { cancelled = true }
-  }, [order.design_path, order.demo_image_url])
+  }, [order?.id, order?.design_path, order?.demo_image_url]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  let nextStageKey = null
-  let nextStageLabel = null
-  if (!isCancelled && !isCompleted) {
-    if (order.status === 'ready') {
-      nextStageKey = 'shipped'
-      nextStageLabel = 'Kirim Pesanan (Sedang Dikirim)'
-    } else if (order.status === 'shipped') {
-      nextStageKey = 'delivered'
-      nextStageLabel = 'Tiba di Lokasi & Minta Konfirmasi Customer'
-    } else if (order.status === 'delivered') {
-      nextStageKey = 'completed'
-      nextStageLabel = 'Konfirmasi Selesai'
-    } else if (currentIdx >= 0 && currentIdx < ORDER_STAGES.length - 1) {
-      nextStageKey = ORDER_STAGES[currentIdx + 1].key
-      nextStageLabel = ORDER_STAGES[currentIdx + 1].title
-    }
+  return { designUrl, loadingImg }
+}
+
+/* Clean, scannable order row */
+function CleanQueueRow({ order, isSelected, onSelect, permissions, onQuickAdvance, busyOrderId }) {
+  const { designUrl } = useOrderDesignUrl(order)
+  const meta = STATUS_META[order.status] || STATUS_META.received
+  const nextStep = getNextWorkflowStep(order)
+  const canManageOrders = permissions?.manage_orders !== false
+  const isBusy = busyOrderId === order.id
+
+  return (
+    <div
+      className={`staff-clean-row ${isSelected ? 'selected' : ''} ${order.turnaround === 'same_day' ? 'urgent' : ''}`}
+      onClick={() => onSelect(order.id)}
+    >
+      <div className="staff-clean-thumb">
+        {designUrl ? <img src={designUrl} alt={order.order_code} /> : <Icon name="image" size="md" />}
+      </div>
+
+      <div className="staff-clean-info">
+        <div className="staff-clean-line1">
+          <strong className="staff-clean-code">{order.order_code}</strong>
+          <span className="staff-clean-name">{order.contact?.full_name || 'Pelanggan'}</span>
+          {order.turnaround === 'same_day' && <span className="badge badge-sm badge-red">Urgent</span>}
+          {order.turnaround === 'express' && <span className="badge badge-sm badge-yellow">Express</span>}
+          <span className={`badge badge-sm ${meta.badge}`}>{meta.label}</span>
+        </div>
+
+        <div className="staff-clean-line2">
+          <span><strong>{order.width_cm} × {order.height_cm} cm</strong></span>
+          <span>•</span>
+          <span>{order.quantity} Pcs</span>
+          <span>•</span>
+          <span>{order.material}</span>
+          <span>•</span>
+          <span>{formatDateTime(order.created_at)}</span>
+        </div>
+
+        {order.production_notes && (
+          <div className="staff-clean-note">
+            <Icon name="alertTriangle" size="sm" />
+            <span>{order.production_notes}</span>
+          </div>
+        )}
+      </div>
+
+      <div className="staff-clean-action" onClick={e => e.stopPropagation()}>
+        {canManageOrders && nextStep && (
+          <button
+            type="button"
+            className={`btn btn-sm ${nextStep.key === 'delivered' ? 'btn-green' : 'btn-primary'}`}
+            disabled={isBusy}
+            onClick={() => onQuickAdvance(order, nextStep.key)}
+            title={nextStep.hint}
+          >
+            {isBusy ? '...' : nextStep.btnLabel}
+            <Icon name="arrowRight" size="sm" />
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/* Clean Sticky Inspector Drawer */
+function OrderInspectorPanel({ order, permissions, onRefresh, onQuickAdvance, busyOrderId }) {
+  const navigate = useNavigate()
+  const { designUrl, loadingImg } = useOrderDesignUrl(order)
+  const [inspTab, setInspTab] = useState('workflow') // 'workflow' | 'files'
+  const [note, setNote] = useState('')
+  const [showTxtRaw, setShowTxtRaw] = useState(false)
+  const [copiedTxt, setCopiedTxt] = useState(false)
+  const [copiedConfirmLink, setCopiedConfirmLink] = useState(false)
+  const [busyLocal, setBusyLocal] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    setNote('')
+    setShowTxtRaw(false)
+    setError('')
+  }, [order?.id])
+
+  const txtContent = useMemo(() => (order ? buildOrderDescriptionTxt(order) : ''), [order])
+  const emailData = useMemo(() => (order ? buildArrivalConfirmationEmail(order) : {}), [order])
+
+  if (!order) {
+    return (
+      <div className="staff-inspector-empty">
+        <Icon name="folder" size="xl" />
+        <h4>Pilih Pesanan</h4>
+        <p>Klik kartu pesanan di sebelah kiri untuk melihat file desain, `.txt`, dan kontrol tahap cetak.</p>
+      </div>
+    )
   }
 
-  const handleStatusChange = async (targetStatus, customNote = null) => {
-    if (!canManageOrders) {
-      setError('Akun Staff Anda tidak memiliki izin untuk mengubah status pesanan.')
-      return
-    }
+  const canManageOrders = permissions?.manage_orders !== false
+  const canDownloadFiles = permissions?.download_files !== false
+  const canDeleteOrders = Boolean(permissions?.delete_orders)
+
+  const dateKey = formatFolderDateKey(order.created_at)
+  const folderName = getOrderFolderName(order)
+  const txtFileName = `detail-pesanan-${order.order_code}.txt`
+  const imgFileName = order.design_name || `desain-${order.order_code}-${order.width_cm}x${order.height_cm}cm.jpg`
+  const meta = STATUS_META[order.status] || STATUS_META.received
+  const currentIdx = stageIndex(order.status)
+  const isCancelled = order.status === 'cancelled'
+  const isCompleted = order.status === 'completed'
+  const nextStep = getNextWorkflowStep(order)
+  const contact = order.contact || {}
+
+  const cleanPhone = (contact.phone || '').replace(/\D/g, '').replace(/^0/, '62')
+  const waUrl = cleanPhone
+    ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(
+        order.status === 'delivered'
+          ? `Halo ${contact.full_name || ''}, pesanan CetakBanner *${order.order_code}* telah tiba di lokasi Anda. Mohon konfirmasi penerimaan barang melalui tautan ini: ${emailData.confirmUrl}`
+          : `Halo ${contact.full_name || ''}, update pesanan CetakBanner *${order.order_code}*: status saat ini *${meta.label}*.`
+      )}`
+    : null
+
+  const handleStageClick = async (targetStatus, customNote = null) => {
+    if (!canManageOrders) return
     const finalNote = customNote !== null ? customNote : note
     if (order.isDemo) {
       onRefresh(order.id, targetStatus, finalNote)
       setNote('')
-      if (targetStatus === 'delivered') {
-        setEmailSentToast(true)
-        setTimeout(() => setEmailSentToast(false), 4000)
-      }
       return
     }
-    if (busyStatus || targetStatus === order.status) return
-    setBusyStatus(targetStatus)
+    if (busyLocal || targetStatus === order.status) return
+    setBusyLocal(true)
     setError('')
     try {
       await updateOrderStatus(order.id, targetStatus, finalNote)
       setNote('')
-      if (targetStatus === 'delivered') {
-        setEmailSentToast(true)
-        setTimeout(() => setEmailSentToast(false), 4000)
-      }
       await onRefresh()
     } catch (err) {
       setError(err.message || 'Gagal memperbarui status.')
     } finally {
-      setBusyStatus(null)
-    }
-  }
-
-  const handleArrivedAndNotify = async () => {
-    await handleStatusChange(
-      'delivered',
-      note?.trim() || `Pesanan tiba di lokasi pelanggan — notifikasi konfirmasi dikirim ke ${order.contact?.email || 'pelanggan'}`
-    )
-    if (emailData.mailtoUrl) {
-      window.open(emailData.mailtoUrl, '_blank')
-    }
-  }
-
-  const handleCopyConfirmLink = async () => {
-    try {
-      await navigator.clipboard.writeText(emailData.confirmUrl)
-      setCopiedConfirmLink(true)
-      setTimeout(() => setCopiedConfirmLink(false), 2000)
-    } catch { /* ignore */ }
-  }
-
-  const handleDelete = async () => {
-    if (!canDeleteOrders && !order.isDemo) return
-    if (!window.confirm(`Hapus pesanan ${order.order_code} secara permanen?`)) return
-    if (order.isDemo) {
-      onRefresh(order.id, 'DELETE_DEMO')
-      return
-    }
-    setBusyStatus('delete')
-    setError('')
-    try {
-      await deleteOrder(order.id, order.design_path)
-      await onRefresh()
-    } catch (err) {
-      setError(err.message || 'Gagal menghapus pesanan.')
-      setBusyStatus(null)
+      setBusyLocal(false)
     }
   }
 
@@ -379,403 +526,292 @@ function StaffOrderFolderCard({ order, dateKey, permissions, onRefresh }) {
     } catch { /* ignore */ }
   }
 
-  const handleOpenDesign = () => {
-    if (!designUrl || !canDownloadFiles) return
-    window.open(designUrl, '_blank', 'noopener,noreferrer')
+  const handleCopyConfirmLink = async () => {
+    try {
+      await navigator.clipboard.writeText(emailData.confirmUrl)
+      setCopiedConfirmLink(true)
+      setTimeout(() => setCopiedConfirmLink(false), 2000)
+    } catch { /* ignore */ }
   }
 
-  const contact = order.contact || {}
-  const cleanPhone = (contact.phone || '').replace(/\D/g, '').replace(/^0/, '62')
-  const waUrl = cleanPhone
-    ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(
-        order.status === 'delivered'
-          ? `Halo ${contact.full_name || ''}, pesanan CetakBanner *${order.order_code}* telah tiba di lokasi Anda. Mohon konfirmasi penerimaan barang melalui tautan ini: ${emailData.confirmUrl}`
-          : `Halo ${contact.full_name || ''}, update pesanan CetakBanner *${order.order_code}*: status saat ini *${meta.label}*.`
-      )}`
-    : null
+  const handleDelete = async () => {
+    if (!canDeleteOrders && !order.isDemo) return
+    if (!window.confirm(`Hapus pesanan ${order.order_code} secara permanen?`)) return
+    if (order.isDemo) {
+      onRefresh(order.id, 'DELETE_DEMO')
+      return
+    }
+    setBusyLocal(true)
+    try {
+      await deleteOrder(order.id, order.design_path)
+      await onRefresh()
+    } catch (err) {
+      setError(err.message || 'Gagal menghapus pesanan.')
+    } finally {
+      setBusyLocal(false)
+    }
+  }
 
-  const turnaroundBadge =
-    order.turnaround === 'same_day'
-      ? 'badge-red'
-      : order.turnaround === 'express'
-      ? 'badge-yellow'
-      : 'badge-blue'
-
-  const latestEvent = order.order_events?.[order.order_events.length - 1]
+  const isBusy = busyLocal || busyOrderId === order.id
 
   return (
-    <div className={`staff-order-folder ${expanded ? 'expanded' : ''}`}>
-      <div className="staff-order-folder-bar" onClick={() => setExpanded(v => !v)}>
-        <div className="staff-folder-left">
-          <span className="staff-folder-icon">
-            <Icon name="folder" size="md" />
-          </span>
-          <div className="staff-folder-title-wrap">
-            <div className="staff-folder-name-row">
-              <span className="staff-folder-name">{folderName}</span>
-              <span className={`badge ${meta.badge}`}>{meta.label}</span>
-              <span className={`badge badge-sm ${turnaroundBadge}`}>{turnaroundLabel(order.turnaround)}</span>
-              {order.isDemo && <span className="badge badge-sm badge-purple">Contoh Order</span>}
-            </div>
-            <div className="staff-folder-meta-row">
-              <span>
-                <Icon name="clock" size="sm" /> Ditambahkan: <strong>{formatDateTime(order.created_at)}</strong>
-              </span>
-              <span>•</span>
-              <span>
-                Ukuran: <strong>{order.width_cm} × {order.height_cm} cm</strong> ({order.quantity} Pcs)
-              </span>
-              <span>•</span>
-              <span>
-                Path Drive: <code>/{dateKey}/{folderName}/</code>
-              </span>
-            </div>
+    <div className="staff-inspector-card">
+      {/* Header */}
+      <div className="staff-insp-head">
+        <div>
+          <div className="staff-insp-code-row">
+            <strong>{order.order_code}</strong>
+            <span className={`badge badge-sm ${meta.badge}`}>{meta.label}</span>
+          </div>
+          <div className="staff-insp-drive-path">
+            {contact.full_name || 'Pelanggan'} • {order.width_cm}×{order.height_cm} cm ({order.quantity} Pcs)
           </div>
         </div>
-
-        <div className="staff-folder-right" onClick={e => e.stopPropagation()}>
-          <div className="admin-order-total">{formatIDR(order.total)}</div>
+        <div className="staff-insp-head-right">
           {!order.isDemo && (
             <button
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => navigate(`/pesanan/${order.order_code}`)}
-              title="Lihat halaman tracking pelanggan"
             >
-              <Icon name="eye" size="sm" /> Tracking
+              <Icon name="eye" size="sm" />
             </button>
           )}
-          <button
-            type="button"
-            className="staff-collapse-btn"
-            onClick={() => setExpanded(v => !v)}
-            title={expanded ? 'Tutup Folder' : 'Buka Folder'}
-          >
-            <Icon name="chevronDown" size="sm" />
-          </button>
+          {(canDeleteOrders || order.isDemo) && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm admin-delete-btn"
+              disabled={isBusy}
+              onClick={handleDelete}
+              title="Hapus Pesanan"
+            >
+              <Icon name="trash" size="sm" />
+            </button>
+          )}
         </div>
       </div>
 
-      {expanded && (
-        <div className="staff-order-folder-body">
-          <div className="admin-stage-track">
-            {ORDER_STAGES.map((stage, idx) => {
-              const done = !isCancelled && (isCompleted || idx < currentIdx)
-              const active = !isCancelled && !isCompleted && idx === currentIdx
-              return (
-                <button
-                  key={stage.key}
-                  type="button"
-                  disabled={!!busyStatus || !canManageOrders}
-                  onClick={() => handleStatusChange(stage.key)}
-                  className={`admin-stage-step ${done ? 'done' : ''} ${active ? 'active' : ''}`}
-                  title={`Ubah status ke: ${stage.title}`}
-                >
-                  <span className="admin-stage-num">
-                    {done ? <Icon name="check" size="sm" /> : idx + 1}
-                  </span>
-                  <span className="admin-stage-name">{stage.title}</span>
-                </button>
-              )
-            })}
+      {/* Prominent Next Step */}
+      {canManageOrders && nextStep && (
+        <div className="staff-insp-next-banner">
+          <div>
+            <strong>{nextStep.btnLabel}</strong>
+            <span>{nextStep.hint}</span>
           </div>
+          <button
+            type="button"
+            className={`btn btn-sm ${nextStep.key === 'delivered' ? 'btn-green' : 'btn-primary'}`}
+            disabled={isBusy}
+            onClick={() => onQuickAdvance(order, nextStep.key, note)}
+          >
+            {isBusy ? '...' : 'Lanjut →'}
+          </button>
+        </div>
+      )}
 
-          {['ready', 'shipped', 'delivered', 'completed'].includes(order.status) && (
-            <div className={`staff-delivery-flow-card status-${order.status}`}>
-              <div className="staff-delivery-flow-top">
-                <div className="staff-delivery-title">
-                  <Icon name={order.status === 'completed' ? 'checkCircle' : 'truck'} size="md" />
-                  <div>
-                    <h4>
-                      {order.status === 'ready' && 'Pesanan Siap Dikirim ke Lokasi Pelanggan'}
-                      {order.status === 'shipped' && 'Sedang Dikirim — Konfirmasi Jika Sudah Tiba di Lokasi Pelanggan'}
-                      {order.status === 'delivered' && 'Barang Tiba di Lokasi — Menunggu Konfirmasi Penerimaan dari Pelanggan'}
-                      {order.status === 'completed' && 'Selesai — Barang Telah Dikonfirmasi di Tangan Pelanggan'}
-                    </h4>
-                    <p>
-                      Alur Pengiriman: <strong>Dikirim</strong> &rarr; <strong>Tiba di Lokasi Customer</strong> &rarr; <strong>Notifikasi Email Terkirim</strong> &rarr; <strong>Konfirmasi Customer</strong> &rarr; <strong>Selesai</strong>
-                    </p>
-                  </div>
-                </div>
+      {/* Clean Inspector Tabs */}
+      <div className="admin-subtab-group">
+        <button
+          type="button"
+          className={`admin-subtab-btn ${inspTab === 'workflow' ? 'active' : ''}`}
+          onClick={() => setInspTab('workflow')}
+        >
+          <Icon name="image" size="sm" /> Desain &amp; Progres
+        </button>
+        <button
+          type="button"
+          className={`admin-subtab-btn ${inspTab === 'files' ? 'active' : ''}`}
+          onClick={() => setInspTab('files')}
+        >
+          <Icon name="fileText" size="sm" /> Detail .txt &amp; Alamat
+        </button>
+      </div>
 
-                {canManageOrders && (
-                  <div className="staff-delivery-actions">
-                    {order.status === 'ready' && (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={!!busyStatus}
-                        onClick={() => handleStatusChange('shipped', 'Pesanan diserahkan ke kurir dan sedang menuju lokasi pelanggan')}
-                      >
-                        <Icon name="truck" size="sm" /> Tandai Sedang Dikirim
-                      </button>
-                    )}
-
-                    {order.status === 'shipped' && (
-                      <button
-                        type="button"
-                        className="btn btn-green btn-sm"
-                        disabled={!!busyStatus}
-                        onClick={handleArrivedAndNotify}
-                      >
-                        <Icon name="mail" size="sm" /> Tiba di Lokasi &amp; Kirim Email Konfirmasi
-                      </button>
-                    )}
-
-                    {order.status === 'delivered' && (
-                      <>
-                        {emailData.mailtoUrl && (
-                          <a
-                            href={emailData.mailtoUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn btn-primary btn-sm"
-                          >
-                            <Icon name="mail" size="sm" /> Kirim Email Konfirmasi ({contact.email})
-                          </a>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={handleCopyConfirmLink}
-                        >
-                          <Icon name={copiedConfirmLink ? 'check' : 'copy'} size="sm" />
-                          {copiedConfirmLink ? 'Link Tersalin!' : 'Salin Link Konfirmasi'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-green btn-sm"
-                          disabled={!!busyStatus}
-                          onClick={() => handleStatusChange('completed', 'Dikonfirmasi selesai (barang telah diterima pelanggan)')}
-                        >
-                          <Icon name="checkCircle" size="sm" /> Konfirmasi Selesai
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {(order.status === 'delivered' || emailSentToast) && (
-                <div className="staff-email-confirm-preview">
-                  <div className="email-preview-meta">
-                    <span><Icon name="mail" size="sm" /> Tujuan Email: <strong>{contact.email || '—'}</strong></span>
-                    <span>•</span>
-                    <span>Link Konfirmasi Pelanggan: <code>{emailData.confirmUrl}</code></span>
-                  </div>
+      {/* TAB A: DESIGN & WORKFLOW */}
+      {inspTab === 'workflow' && (
+        <>
+          <div className="staff-insp-section" style={{ paddingTop: 4, borderTop: 'none' }}>
+            <div className="staff-insp-img-box">
+              {loadingImg ? (
+                <div className="staff-img-placeholder">Memuat preview desain...</div>
+              ) : designUrl ? (
+                <img
+                  src={designUrl}
+                  alt={imgFileName}
+                  onClick={() => window.open(designUrl, '_blank', 'noopener,noreferrer')}
+                />
+              ) : (
+                <div className="staff-img-placeholder">
+                  <Icon name="image" size="lg" />
+                  <span>{imgFileName}</span>
                 </div>
               )}
             </div>
-          )}
 
-          <div className="staff-drive-files-grid">
-            <div className="staff-file-card txt-file-card">
-              <div className="staff-file-card-header">
-                <div className="staff-file-title">
-                  <div className="staff-file-badge txt">
-                    <Icon name="fileText" size="sm" />
-                  </div>
-                  <div>
-                    <div className="staff-file-name">{txtFileName}</div>
-                    <div className="staff-file-sub">File Teks Deskripsi Pesanan &amp; Alamat Pengiriman</div>
-                  </div>
-                </div>
-                {canDownloadFiles && (
-                  <div className="staff-file-actions">
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopyTxt}>
-                      <Icon name={copiedTxt ? 'check' : 'copy'} size="sm" />
-                      {copiedTxt ? 'Tersalin!' : 'Salin'}
-                    </button>
-                    <button type="button" className="btn btn-primary btn-sm" onClick={handleDownloadTxt}>
-                      <Icon name="download" size="sm" /> Download .txt
-                    </button>
-                  </div>
-                )}
+            {designUrl && canDownloadFiles && (
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ flex: 1 }}
+                  onClick={() => window.open(designUrl, '_blank', 'noopener,noreferrer')}
+                >
+                  <Icon name="externalLink" size="sm" /> Zoom Gambar
+                </button>
+                <a
+                  href={designUrl}
+                  download={imgFileName}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary btn-sm"
+                  style={{ flex: 1 }}
+                >
+                  <Icon name="download" size="sm" /> Unduh Gambar
+                </a>
               </div>
-
-              <div className="staff-txt-highlights">
-                <div className="txt-hl-item">
-                  <span>Pemesan:</span>
-                  <strong>{contact.full_name || '—'}{contact.company ? ` (${contact.company})` : ''}</strong>
-                </div>
-                <div className="txt-hl-item">
-                  <span>Kontak WA:</span>
-                  <strong>{contact.phone || '—'} • {contact.email || '—'}</strong>
-                </div>
-                <div className="txt-hl-item">
-                  <span>Alamat:</span>
-                  <strong>
-                    {contact.address || '—'}
-                    {contact.city ? `, ${contact.city}` : ''}
-                    {contact.province ? `, ${contact.province}` : ''} {contact.postal_code || ''}
-                  </strong>
-                </div>
-                <div className="txt-hl-item">
-                  <span>Spesifikasi:</span>
-                  <strong>{order.width_cm}×{order.height_cm} cm • {order.material} • {order.grommet}</strong>
-                </div>
-                {order.production_notes && (
-                  <div className="admin-prod-note" style={{ marginTop: 4 }}>
-                    <strong>Catatan Cetak Pelanggan:</strong> {order.production_notes}
-                  </div>
-                )}
-              </div>
-
-              <div className="staff-txt-preview-wrap">
-                <div className="staff-txt-preview-bar">
-                  <span>Isi File <code>{txtFileName}</code></span>
-                  <button
-                    type="button"
-                    className="staff-txt-toggle-btn"
-                    onClick={() => setShowFullTxt(v => !v)}
-                  >
-                    {showFullTxt ? 'Sembunyikan Teks Lengkap' : 'Lihat Isi .txt Lengkap'}
-                  </button>
-                </div>
-                <pre className={`staff-txt-code ${showFullTxt ? 'expanded' : ''}`}>
-                  {txtContent}
-                </pre>
-              </div>
-            </div>
-
-            <div className="staff-file-card img-file-card">
-              <div className="staff-file-card-header">
-                <div className="staff-file-title">
-                  <div className="staff-file-badge img">
-                    <Icon name="image" size="sm" />
-                  </div>
-                  <div>
-                    <div className="staff-file-name" title={imgFileName}>{imgFileName}</div>
-                    <div className="staff-file-sub">
-                      File Gambar Cetak ({order.width_cm} × {order.height_cm} cm • {order.quantity} Pcs)
-                    </div>
-                  </div>
-                </div>
-                {designUrl && canDownloadFiles && (
-                  <div className="staff-file-actions">
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={handleOpenDesign}>
-                      <Icon name="externalLink" size="sm" /> Buka Penuh
-                    </button>
-                    <a
-                      href={designUrl}
-                      download={imgFileName}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-primary btn-sm"
-                    >
-                      <Icon name="download" size="sm" /> Download Gambar
-                    </a>
-                  </div>
-                )}
-              </div>
-
-              <div className="staff-img-preview-box">
-                {loadingImg ? (
-                  <div className="staff-img-placeholder">Memuat preview desain dari storage...</div>
-                ) : designUrl ? (
-                  <img
-                    src={designUrl}
-                    alt={imgFileName}
-                    className="staff-img-thumb"
-                    onClick={handleOpenDesign}
-                  />
-                ) : (
-                  <div className="staff-img-placeholder">
-                    <Icon name="image" size="xl" />
-                    <span>Preview gambar siap diunduh ({imgFileName})</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="staff-img-meta-footer">
-                <span>Dimensi Cetak: <strong>{order.width_cm} × {order.height_cm} cm</strong></span>
-                <span>Format: <strong>{order.design_mime || 'image/jpeg'}</strong></span>
-                <span>Ukuran File: <strong>{order.design_size ? `${(order.design_size / (1024 * 1024)).toFixed(2)} MB` : 'Siap Cetak'}</strong></span>
-              </div>
-            </div>
+            )}
           </div>
 
-          {canManageOrders && (
-            <div className="admin-action-bar">
-              <input
-                type="text"
-                className="form-input admin-note-input"
-                placeholder="Tambahkan catatan progres staff..."
-                value={note}
-                onChange={e => setNote(e.target.value)}
-              />
-
-              <div className="admin-action-buttons">
+          {['shipped', 'delivered', 'completed'].includes(order.status) && (
+            <div className={`staff-delivery-flow-card status-${order.status}`}>
+              <div className="staff-delivery-title">
+                <Icon name={order.status === 'completed' ? 'checkCircle' : 'mail'} size="sm" />
+                <div>
+                  <h4>
+                    {order.status === 'shipped' && 'Dalam Perjalanan Kurir'}
+                    {order.status === 'delivered' && 'Menunggu Konfirmasi Customer'}
+                    {order.status === 'completed' && 'Dikonfirmasi Diterima Customer'}
+                  </h4>
+                  <p>Email: <strong>{contact.email || '—'}</strong></p>
+                </div>
+              </div>
+              <div className="staff-delivery-actions">
+                {emailData.mailtoUrl && (
+                  <a href={emailData.mailtoUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
+                    <Icon name="mail" size="sm" /> Email
+                  </a>
+                )}
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopyConfirmLink}>
+                  <Icon name={copiedConfirmLink ? 'check' : 'copy'} size="sm" />
+                  {copiedConfirmLink ? 'Tersalin' : 'Salin Link'}
+                </button>
                 {waUrl && (
-                  <a
-                    href={waUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-secondary btn-sm"
-                  >
+                  <a href={waUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
+                    <Icon name="phone" size="sm" /> WA
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+
+          {canManageOrders && (
+            <div className="staff-insp-section">
+              <div className="staff-insp-section-head">
+                <span><Icon name="clock" size="sm" /> Tahapan Produksi</span>
+                {waUrl && (
+                  <a href={waUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
                     <Icon name="phone" size="sm" /> WA Customer
                   </a>
                 )}
+              </div>
 
-                {nextStageKey && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={!!busyStatus}
-                    onClick={() =>
-                      nextStageKey === 'delivered'
-                        ? handleArrivedAndNotify()
-                        : handleStatusChange(nextStageKey)
-                    }
-                  >
-                    {busyStatus === nextStageKey ? 'Menyimpan...' : `Lanjut: ${nextStageLabel}`}
-                    <Icon name="arrowRight" size="sm" />
-                  </button>
-                )}
+              <div className="staff-mini-stages">
+                {ORDER_STAGES.map((st, idx) => {
+                  const done = !isCancelled && (isCompleted || idx < currentIdx)
+                  const active = !isCancelled && !isCompleted && idx === currentIdx
+                  return (
+                    <button
+                      key={st.key}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleStageClick(st.key)}
+                      className={`staff-mini-stage-pill ${done ? 'done' : ''} ${active ? 'active' : ''}`}
+                    >
+                      {done ? '✓ ' : `${idx + 1}. `}{st.title}
+                    </button>
+                  )
+                })}
+              </div>
 
+              <div className="staff-insp-note-row">
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Tambah catatan kerja..."
+                  value={note}
+                  onChange={e => setNote(e.target.value)}
+                />
                 <select
                   className="form-select admin-status-select"
                   value={order.status}
-                  disabled={!!busyStatus}
-                  onChange={e => handleStatusChange(e.target.value)}
+                  disabled={isBusy}
+                  onChange={e => handleStageClick(e.target.value)}
                 >
                   {ALL_STATUSES.map(st => (
-                    <option key={st} value={st}>
-                      Status: {STATUS_META[st]?.label || st}
-                    </option>
+                    <option key={st} value={st}>{STATUS_META[st]?.label || st}</option>
                   ))}
                 </select>
-
-                {(canDeleteOrders || order.isDemo) && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm admin-delete-btn"
-                    disabled={!!busyStatus}
-                    onClick={handleDelete}
-                    title="Hapus pesanan"
-                  >
-                    <Icon name="trash" size="sm" />
-                  </button>
-                )}
               </div>
             </div>
           )}
+        </>
+      )}
 
-          {latestEvent?.note && (
-            <div className="admin-last-note">
-              <Icon name="clock" size="sm" />
-              <span>
-                Log Terakhir ({formatDateTime(latestEvent.created_at)}): <strong>{latestEvent.note}</strong>
-              </span>
+      {/* TAB B: DETAIL SPECS, ADDRESS & .TXT */}
+      {inspTab === 'files' && (
+        <div className="staff-insp-section" style={{ paddingTop: 4, borderTop: 'none' }}>
+          <div className="staff-insp-drive-path" style={{ marginBottom: 4 }}>
+            <Icon name="folder" size="sm" /> Folder Drive: <code>/{dateKey}/{folderName}/</code>
+          </div>
+
+          <div className="staff-insp-kv">
+            <div><span>Pemesan</span><strong>{contact.full_name || '—'}{contact.company ? ` (${contact.company})` : ''}</strong></div>
+            <div><span>WhatsApp / Email</span><strong>{contact.phone || '—'} • {contact.email || '—'}</strong></div>
+            <div><span>Alamat</span><strong>{contact.address || '—'}{contact.city ? `, ${contact.city}` : ''}</strong></div>
+            <div><span>Bahan</span><strong>{order.material}</strong></div>
+            <div><span>Finishing</span><strong>{order.grommet}</strong></div>
+            <div><span>File Gambar</span><strong>{imgFileName}</strong></div>
+            <div><span>Total Bayar</span><strong>{formatIDR(order.total)}</strong></div>
+          </div>
+
+          {order.production_notes && (
+            <div className="admin-prod-note">
+              <strong>Catatan Cetak:</strong> {order.production_notes}
             </div>
           )}
 
-          {error && (
-            <div className="login-error" style={{ marginTop: 10, marginBottom: 0 }}>
-              <Icon name="x" size="sm" />
-              <span>{error}</span>
+          {canDownloadFiles && (
+            <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+              <button type="button" className="btn btn-secondary btn-sm" style={{ flex: 1 }} onClick={handleCopyTxt}>
+                <Icon name={copiedTxt ? 'check' : 'copy'} size="sm" /> {copiedTxt ? 'Tersalin!' : 'Salin Teks'}
+              </button>
+              <button type="button" className="btn btn-primary btn-sm" style={{ flex: 1 }} onClick={handleDownloadTxt}>
+                <Icon name="download" size="sm" /> Unduh .txt
+              </button>
             </div>
           )}
+
+          <button
+            type="button"
+            className="staff-txt-toggle-btn"
+            style={{ alignSelf: 'flex-start', marginTop: 2 }}
+            onClick={() => setShowTxtRaw(v => !v)}
+          >
+            {showTxtRaw ? 'Tutup preview .txt' : `Preview isi ${txtFileName}`}
+          </button>
+
+          {showTxtRaw && (
+            <pre className="staff-txt-code expanded" style={{ borderRadius: 8, border: '1px solid var(--border)' }}>
+              {txtContent}
+            </pre>
+          )}
+        </div>
+      )}
+
+      {error && (
+        <div className="login-error" style={{ marginTop: 8, marginBottom: 0 }}>
+          <Icon name="x" size="sm" />
+          <span>{error}</span>
         </div>
       )}
     </div>
@@ -784,8 +820,9 @@ function StaffOrderFolderCard({ order, dateKey, permissions, onRefresh }) {
 
 export default function StaffPage() {
   const navigate = useNavigate()
-  const { user, isStaff, isAdmin, staffPermissions } = useAuth()
+  const { user, profile, isStaff, isAdmin, staffPermissions, signOut } = useAuth()
   const {
+    siteText,
     priceRequests,
     customPrices,
     confirmCustomSizePrice,
@@ -797,15 +834,32 @@ export default function StaffPage() {
   const [showDemo, setShowDemo] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [filter, setFilter] = useState('all')
-  const [selectedDate, setSelectedDate] = useState('all')
+
+  const [activeNav, setActiveNav] = useState('production') // 'production' | 'shipping' | 'completed' | 'folders' | 'custom_price'
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [selectedOrderId, setSelectedOrderId] = useState(null)
+  const [busyOrderId, setBusyOrderId] = useState(null)
   const [search, setSearch] = useState('')
+  const [selectedDate, setSelectedDate] = useState('all')
   const [collapsedDates, setCollapsedDates] = useState({})
+  const [toastMsg, setToastMsg] = useState('')
+
   const [priceInputs, setPriceInputs] = useState({})
   const [manualCustomW, setManualCustomW] = useState('')
   const [manualCustomH, setManualCustomH] = useState('')
   const [manualCustomPrice, setManualCustomPrice] = useState('')
-  const [confirmSuccessMsg, setConfirmSuccessMsg] = useState('')
+
+  // Clear "viewing site" flag once inside /staff
+  useEffect(() => {
+    if (isStaff && !isAdmin) {
+      try { sessionStorage.removeItem('cetakbanner:staff_viewing_site') } catch { /* ignore */ }
+    }
+  }, [isStaff, isAdmin])
+
+  const showToast = (msg) => {
+    setToastMsg(msg)
+    setTimeout(() => setToastMsg(''), 3500)
+  }
 
   const load = useCallback(async () => {
     try {
@@ -866,44 +920,117 @@ export default function StaffPage() {
     await load()
   }, [load])
 
+  const handleQuickAdvance = async (order, targetStatus, customNote = '') => {
+    if (staffPermissions?.manage_orders === false) return
+    const statusLabel = STATUS_META[targetStatus]?.label || targetStatus
+    const finalNote = targetStatus === 'delivered'
+      ? (customNote?.trim() || `Pesanan tiba di lokasi pelanggan — notifikasi konfirmasi dikirim ke ${order.contact?.email || 'pelanggan'}`)
+      : customNote
+
+    if (order.isDemo) {
+      handleRefreshOrDemoMutate(order.id, targetStatus, finalNote)
+      showToast(`${order.order_code} → ${statusLabel}`)
+      if (targetStatus === 'delivered') {
+        const emailData = buildArrivalConfirmationEmail(order)
+        if (emailData.mailtoUrl) window.open(emailData.mailtoUrl, '_blank')
+      }
+      return
+    }
+
+    setBusyOrderId(order.id)
+    try {
+      await updateOrderStatus(order.id, targetStatus, finalNote)
+      showToast(`${order.order_code} → ${statusLabel}`)
+      if (targetStatus === 'delivered') {
+        const emailData = buildArrivalConfirmationEmail(order)
+        if (emailData.mailtoUrl) window.open(emailData.mailtoUrl, '_blank')
+      }
+      await load()
+    } catch (err) {
+      setError(err.message || 'Gagal memperbarui status.')
+    } finally {
+      setBusyOrderId(null)
+    }
+  }
+
+  const q = search.trim().toLowerCase()
+  const matchesSearch = useCallback((o) => {
+    if (!q) return true
+    const c = o.contact || {}
+    return (
+      o.order_code?.toLowerCase().includes(q) ||
+      o.material?.toLowerCase().includes(q) ||
+      o.design_name?.toLowerCase().includes(q) ||
+      c.full_name?.toLowerCase().includes(q) ||
+      c.company?.toLowerCase().includes(q) ||
+      c.phone?.toLowerCase().includes(q) ||
+      c.email?.toLowerCase().includes(q) ||
+      c.city?.toLowerCase().includes(q)
+    )
+  }, [q])
+
+  const productionQueue = useMemo(() => {
+    return activeOrdersList
+      .filter(o => ACTIVE_PROD_STATUSES.includes(o.status) && matchesSearch(o))
+      .sort((a, b) => {
+        const pDiff = priorityWeight(a.turnaround) - priorityWeight(b.turnaround)
+        if (pDiff !== 0) return pDiff
+        return new Date(a.created_at) - new Date(b.created_at)
+      })
+  }, [activeOrdersList, matchesSearch])
+
+  const shippingQueue = useMemo(() => {
+    return activeOrdersList
+      .filter(o => DELIVERY_STATUSES.includes(o.status) && matchesSearch(o))
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+  }, [activeOrdersList, matchesSearch])
+
+  const completedQueue = useMemo(() => {
+    return activeOrdersList
+      .filter(o => ARCHIVE_STATUSES.includes(o.status) && matchesSearch(o))
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+  }, [activeOrdersList, matchesSearch])
+
   const allDateKeys = useMemo(() => {
     const set = new Set()
-    for (const o of activeOrdersList) {
-      set.add(formatFolderDateKey(o.created_at))
-    }
+    for (const o of activeOrdersList) set.add(formatFolderDateKey(o.created_at))
     return Array.from(set).sort((a, b) => b.localeCompare(a))
   }, [activeOrdersList])
 
-  const q = search.trim().toLowerCase()
-  const filteredOrders = useMemo(() => {
-    return activeOrdersList.filter(o => {
-      if (filter !== 'all' && o.status !== filter) return false
+  const archiveGroupedByDate = useMemo(() => {
+    const filtered = activeOrdersList.filter(o => {
       const dKey = formatFolderDateKey(o.created_at)
       if (selectedDate !== 'all' && dKey !== selectedDate) return false
-      if (!q) return true
-      const c = o.contact || {}
-      return (
-        o.order_code?.toLowerCase().includes(q) ||
-        o.material?.toLowerCase().includes(q) ||
-        o.design_name?.toLowerCase().includes(q) ||
-        c.full_name?.toLowerCase().includes(q) ||
-        c.company?.toLowerCase().includes(q) ||
-        c.phone?.toLowerCase().includes(q) ||
-        c.email?.toLowerCase().includes(q) ||
-        c.city?.toLowerCase().includes(q)
-      )
+      return matchesSearch(o)
     })
-  }, [activeOrdersList, filter, selectedDate, q])
-
-  const groupedByDate = useMemo(() => {
     const map = new Map()
-    for (const o of filteredOrders) {
+    for (const o of filtered) {
       const dateKey = formatFolderDateKey(o.created_at)
       if (!map.has(dateKey)) map.set(dateKey, [])
       map.get(dateKey).push(o)
     }
     return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]))
-  }, [filteredOrders])
+  }, [activeOrdersList, selectedDate, matchesSearch])
+
+  const currentList = useMemo(() => {
+    if (activeNav === 'production') return productionQueue
+    if (activeNav === 'shipping') return shippingQueue
+    if (activeNav === 'completed') return completedQueue
+    return activeOrdersList.filter(matchesSearch)
+  }, [activeNav, productionQueue, shippingQueue, completedQueue, activeOrdersList, matchesSearch])
+
+  useEffect(() => {
+    if (activeNav === 'custom_price') return
+    if (currentList.length === 0) {
+      setSelectedOrderId(null)
+      return
+    }
+    if (!currentList.some(o => o.id === selectedOrderId)) {
+      setSelectedOrderId(currentList[0].id)
+    }
+  }, [activeNav, currentList, selectedOrderId])
+
+  const selectedOrder = activeOrdersList.find(o => o.id === selectedOrderId) || currentList[0] || null
 
   if (loading) return <PageLoader />
 
@@ -915,8 +1042,7 @@ export default function StaffPage() {
             <Icon name="lock" size="xl" />
             <h3>Akses Terbatas (Khusus Staff &amp; Admin)</h3>
             <p>
-              Halaman ini hanya dapat diakses oleh akun Staff Produksi atau Admin.
-              Akun Anda saat ini (<strong>{user?.email || 'Tamu'}</strong>) tidak memiliki izin akses.
+              Dashboard Staff Produksi ini hanya dapat dibuka oleh akun Staff atau Admin.
             </p>
             <button className="btn btn-primary" onClick={() => navigate('/')}>
               Kembali ke Beranda
@@ -928,7 +1054,7 @@ export default function StaffPage() {
   }
 
   const pendingPriceRequests = priceRequests.filter(r => r.status === 'pending')
-  const savedCustomPricesCount = Object.keys(customPrices || {}).length
+  const savedCustomPricesList = Object.entries(customPrices || {}).map(([key, val]) => ({ key, ...val }))
 
   const handleConfirmRequestPrice = async (req) => {
     const rawVal = priceInputs[req.id]
@@ -940,8 +1066,7 @@ export default function StaffPage() {
       price: numPrice,
       confirmedBy: user?.email || 'Staff',
     })
-    setConfirmSuccessMsg(`Harga ukuran custom ${req.w} × ${req.h} cm (${formatIDR(numPrice)}) berhasil dikonfirmasi & disimpan otomatis!`)
-    setTimeout(() => setConfirmSuccessMsg(''), 4500)
+    showToast(`Harga custom ${req.w}×${req.h} cm (${formatIDR(numPrice)}) dikonfirmasi!`)
   }
 
   const handleAddManualCustomPrice = async (e) => {
@@ -959,324 +1084,491 @@ export default function StaffPage() {
     setManualCustomW('')
     setManualCustomH('')
     setManualCustomPrice('')
-    setConfirmSuccessMsg(`Harga ukuran custom ${w} × ${h} cm (${formatIDR(p)}) berhasil ditambahkan ke database otomatis!`)
-    setTimeout(() => setConfirmSuccessMsg(''), 4500)
+    showToast(`Harga custom ${w}×${h} cm (${formatIDR(p)}) disimpan!`)
   }
 
-  const activeCount = activeOrdersList.filter(o => ['received', 'preflight', 'printing', 'finishing'].includes(o.status)).length
-  const shippingCount = activeOrdersList.filter(o => ['ready', 'shipped', 'delivered'].includes(o.status)).length
+  const browseCustomerSite = () => {
+    try {
+      sessionStorage.setItem('cetakbanner:staff_viewing_site', '1')
+      if (isAdmin) sessionStorage.setItem('cetakbanner:admin_viewing_site', '1')
+    } catch { /* ignore */ }
+    navigate('/')
+  }
 
-  const countForTab = (key) =>
-    key === 'all' ? activeOrdersList.length : activeOrdersList.filter(o => o.status === key).length
+  const staffName = profile?.full_name || user?.email?.split('@')[0] || 'Staff'
+  const staffEmail = user?.email || ''
+  const currentMeta = STAFF_NAV_GROUPS.flatMap(g => g.items).find(i => i.id === activeNav)
 
-  const toggleDateCollapse = (dateKey) => {
-    setCollapsedDates(prev => ({ ...prev, [dateKey]: !prev[dateKey] }))
+  const badgeForNav = (id) => {
+    if (id === 'production') return productionQueue.length
+    if (id === 'shipping') return shippingQueue.length
+    if (id === 'completed') return completedQueue.length
+    if (id === 'folders') return allDateKeys.length
+    if (id === 'custom_price') return pendingPriceRequests.length
+    return null
   }
 
   return (
-    <div className="page active">
-      <div className="container">
+    <div className="admin-os-shell">
+      {mobileSidebarOpen && (
+        <div className="admin-sidebar-backdrop" onClick={() => setMobileSidebarOpen(false)} />
+      )}
 
-        {/* PAGE HEADER */}
-        <div className="checkout-header">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
-            <div>
-              <div className="preflight-badge">
-                <Icon name="printer" size="sm" /> PANEL STAFF PRODUKSI &amp; KONFIRMASI HARGA CUSTOM
-              </div>
-              <h2>Antrean Cetak, Konfirmasi Harga Custom &amp; Folder Harian</h2>
-              <p className="checkout-desc">
-                Konfirmasi permintaan harga ukuran custom dari pelanggan dan kelola folder pesanan harian (<strong>Tanggal &gt; Order User &gt; .txt &amp; Gambar</strong>).
-              </p>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              {isAdmin && (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => navigate('/admin')}
-                >
-                  <Icon name="shieldCheck" size="sm" /> Buka Dashboard Admin &amp; CMS
-                </button>
-              )}
-              <button
-                type="button"
-                className={`btn btn-sm ${effectiveShowDemo ? 'btn-primary' : 'btn-outline'}`}
-                onClick={() => setShowDemo(v => !v)}
-              >
-                <Icon name="layers" size="sm" />
-                {orders.length === 0 ? 'Mode Contoh Data Aktif' : showDemo ? 'Sembunyikan Contoh' : 'Tampilkan Contoh Order'}
-              </button>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={load}>
-                <Icon name="refreshCw" size="sm" /> Muat Ulang
-              </button>
-            </div>
+      {/* ═══════════════════════════════════════════════════════════════
+          LEFT SIDEBAR — CLEAN STAFF DASHBOARD NAVIGATION
+      ═══════════════════════════════════════════════════════════════ */}
+      <aside className={`admin-sidebar ${mobileSidebarOpen ? 'open' : ''}`}>
+        <div className="admin-sidebar-brand">
+          <div className="admin-sidebar-logo staff-logo">
+            <Icon name="shieldCheck" size="md" />
+          </div>
+          <div>
+            <strong>{siteText?.brandName || 'CetakBanner'}</strong>
+            <span style={{ color: '#6ee7b7' }}>STAFF WORKSTATION</span>
           </div>
         </div>
 
-        {/* SECTION 1: CUSTOM SIZE PRICE REQUESTS FROM CUSTOMERS */}
-        {staffPermissions?.confirm_custom_price !== false && (
-          <div className="staff-custom-price-panel">
-            <div className="scp-header">
-              <div>
-                <div className="scp-title-row">
-                  <Icon name="zap" size="md" />
-                  <h3>Permintaan Cek Harga Ukuran Custom</h3>
-                  <span className={`badge ${pendingPriceRequests.length > 0 ? 'badge-yellow' : 'badge-green'}`}>
-                    {pendingPriceRequests.length} Menunggu Konfirmasi
-                  </span>
-                  <span className="badge badge-purple">
-                    {savedCustomPricesCount} Ukuran Custom Tersimpan Otomatis
-                  </span>
-                </div>
-                <p className="scp-sub">
-                  Saat Anda mengonfirmasi harga suatu ukuran custom, pelanggan akan langsung mendapat notifikasi dan ukuran tersebut <strong>otomatis menyimpan harga itu</strong> untuk semua pelanggan berikutnya.
-                </p>
-              </div>
-
-              {/* Quick form for staff to pre-register a custom size price */}
-              <form className="scp-quick-add" onSubmit={handleAddManualCustomPrice}>
-                <input
-                  type="number"
-                  min="20"
-                  max="600"
-                  placeholder="Lebar (cm)"
-                  className="form-input scp-input-sm"
-                  value={manualCustomW}
-                  onChange={e => setManualCustomW(e.target.value)}
-                />
-                <span>×</span>
-                <input
-                  type="number"
-                  min="20"
-                  max="600"
-                  placeholder="Tinggi (cm)"
-                  className="form-input scp-input-sm"
-                  value={manualCustomH}
-                  onChange={e => setManualCustomH(e.target.value)}
-                />
-                <input
-                  type="number"
-                  min="1000"
-                  step="1000"
-                  placeholder="Harga (Rp)"
-                  className="form-input scp-input-price"
-                  value={manualCustomPrice}
-                  onChange={e => setManualCustomPrice(e.target.value)}
-                />
-                <button type="submit" className="btn btn-secondary btn-sm">
-                  <Icon name="plus" size="sm" /> Simpan Harga Custom
-                </button>
-              </form>
+        <nav className="admin-sidebar-nav">
+          {STAFF_NAV_GROUPS.map(group => (
+            <div key={group.group} className="admin-nav-group">
+              <div className="admin-nav-group-label">{group.group}</div>
+              {group.items.map(item => {
+                const cnt = badgeForNav(item.id)
+                const isWarn = item.id === 'custom_price' && cnt > 0
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`admin-sidebar-link ${activeNav === item.id ? 'active' : ''}`}
+                    onClick={() => {
+                      setActiveNav(item.id)
+                      setMobileSidebarOpen(false)
+                    }}
+                  >
+                    <Icon name={item.icon} size="sm" />
+                    <span className="link-label">{item.label}</span>
+                    {cnt !== null && (
+                      <span className={`sidebar-badge ${isWarn ? 'warn' : ''}`}>{cnt}</span>
+                    )}
+                  </button>
+                )
+              })}
             </div>
+          ))}
 
-            {confirmSuccessMsg && (
-              <div className="status-banner success" style={{ marginBottom: 12 }}>
-                <Icon name="checkCircle" />
-                <div><strong>Berhasil!</strong> <p>{confirmSuccessMsg}</p></div>
-              </div>
+          <div className="admin-nav-group">
+            <div className="admin-nav-group-label">NAVIGASI CEPAT</div>
+            {isAdmin && (
+              <button type="button" className="admin-sidebar-link" onClick={() => navigate('/admin')}>
+                <Icon name="shield" size="sm" />
+                <span className="link-label">Dashboard Admin</span>
+              </button>
             )}
+            <button type="button" className="admin-sidebar-link" onClick={browseCustomerSite}>
+              <Icon name="externalLink" size="sm" />
+              <span className="link-label">Buka Situs Pelanggan</span>
+            </button>
+          </div>
+        </nav>
 
-            {pendingPriceRequests.length === 0 ? (
-              <div className="scp-empty">
-                Tidak ada permintaan cek harga ukuran custom yang menunggu saat ini.
-              </div>
-            ) : (
-              <div className="scp-requests-grid">
-                {pendingPriceRequests.map(req => (
-                  <div key={req.id} className="scp-request-card">
-                    <div className="scp-req-top">
-                      <span className="scp-req-dim">{req.w} × {req.h} cm</span>
-                      <span className="badge badge-yellow badge-sm">Menunggu Harga</span>
-                    </div>
-                    <div className="scp-req-meta">
-                      <div>Pemesan: <strong>{req.userName}</strong> ({req.userEmail})</div>
-                      {req.userPhone && <div>WhatsApp: <strong>{req.userPhone}</strong></div>}
-                      <div>Waktu Request: {formatDateTime(req.createdAt)}</div>
-                      {req.note && <div>Catatan: <em>"{req.note}"</em></div>}
-                    </div>
-                    <div className="scp-req-action">
-                      <input
-                        type="number"
-                        min="1000"
-                        step="1000"
-                        className="form-input"
-                        placeholder="Masukkan Harga Dasar (Rp)..."
-                        value={priceInputs[req.id] || ''}
-                        onChange={e => setPriceInputs(prev => ({ ...prev, [req.id]: e.target.value }))}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-green btn-sm"
-                        onClick={() => handleConfirmRequestPrice(req)}
-                      >
-                        <Icon name="check" size="sm" /> Konfirmasi
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => dismissPriceRequest(req.id)}
-                        title="Hapus permintaan"
-                      >
-                        <Icon name="x" size="sm" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+        <div className="admin-sidebar-footer">
+          <div className="admin-user-pill">
+            <div className="admin-user-avatar staff-avatar">{staffName.charAt(0).toUpperCase()}</div>
+            <div className="admin-user-meta">
+              <strong>{staffName}</strong>
+              <span>{staffEmail}</span>
+            </div>
           </div>
-        )}
-
-        {/* Overview Stats */}
-        <div className="admin-stats-grid">
-          <div className="admin-stat-card">
-            <span className="admin-stat-label">Total Pesanan</span>
-            <strong className="admin-stat-value">{activeOrdersList.length}</strong>
-            <span className="admin-stat-sub">Terbagi dalam {allDateKeys.length} folder tanggal</span>
-          </div>
-          <div className="admin-stat-card">
-            <span className="admin-stat-label">Sedang Diproduksi</span>
-            <strong className="admin-stat-value">{activeCount}</strong>
-            <span className="admin-stat-sub">Diterima → Finishing</span>
-          </div>
-          <div className="admin-stat-card">
-            <span className="admin-stat-label">Pengiriman &amp; Konfirmasi</span>
-            <strong className="admin-stat-value" style={{ color: 'var(--yellow)' }}>{shippingCount}</strong>
-            <span className="admin-stat-sub">Siap Kirim → Tiba di Lokasi</span>
-          </div>
-          <div className="admin-stat-card">
-            <span className="admin-stat-label">Ukuran Custom Terdaftar</span>
-            <strong className="admin-stat-value" style={{ color: 'var(--accent-light)' }}>{savedCustomPricesCount}</strong>
-            <span className="admin-stat-sub">Otomatis punya harga tetap</span>
-          </div>
+          <button
+            type="button"
+            className="admin-logout-btn"
+            onClick={async () => {
+              await signOut()
+              navigate('/login')
+            }}
+          >
+            <Icon name="logOut" size="sm" /> Keluar
+          </button>
         </div>
+      </aside>
 
-        {/* Date Folder Filter Pills */}
-        <div className="staff-date-filter-bar">
-          <span className="staff-date-filter-label">
-            <Icon name="calendar" size="sm" /> Filter Folder Tanggal:
-          </span>
-          <div className="staff-date-pills">
+      {/* ═══════════════════════════════════════════════════════════════
+          MAIN WORKSPACE (TOPBAR + STATION CONTENT)
+      ═══════════════════════════════════════════════════════════════ */}
+      <div className="admin-os-main">
+        <header className="admin-topbar">
+          <div className="admin-topbar-left">
             <button
               type="button"
-              className={`staff-date-pill ${selectedDate === 'all' ? 'active' : ''}`}
-              onClick={() => setSelectedDate('all')}
+              className="admin-mobile-menu-btn"
+              onClick={() => setMobileSidebarOpen(v => !v)}
+              aria-label="Toggle Menu Staff"
             >
-              Semua Tanggal ({activeOrdersList.length})
+              <Icon name="grid" size="md" />
             </button>
-            {allDateKeys.map(dKey => {
-              const cnt = activeOrdersList.filter(o => formatFolderDateKey(o.created_at) === dKey).length
-              return (
-                <button
-                  key={dKey}
-                  type="button"
-                  className={`staff-date-pill ${selectedDate === dKey ? 'active' : ''}`}
-                  onClick={() => setSelectedDate(dKey)}
-                >
-                  <Icon name="folder" size="sm" /> {dKey} ({cnt})
-                </button>
-              )
-            })}
+            <div>
+              <div className="admin-topbar-crumb">Staff Dashboard / {currentMeta?.label}</div>
+              <h2>{currentMeta?.label}</h2>
+            </div>
           </div>
-        </div>
 
-        {/* Status Filter Tabs & Search */}
-        <div className="admin-toolbar">
-          <div className="admin-filter-tabs">
-            {FILTER_TABS.map(tab => (
+          <div className="admin-topbar-actions">
+            {pendingPriceRequests.length > 0 && activeNav !== 'custom_price' && staffPermissions?.confirm_custom_price !== false && (
               <button
-                key={tab.key}
                 type="button"
-                className={`filter-tab ${filter === tab.key ? 'active' : ''}`}
-                onClick={() => setFilter(tab.key)}
+                className="staff-topbar-alert-pill"
+                onClick={() => setActiveNav('custom_price')}
               >
-                {tab.label} ({countForTab(tab.key)})
+                <Icon name="zap" size="sm" />
+                <span>{pendingPriceRequests.length} Cek Harga Baru</span>
               </button>
-            ))}
-          </div>
-          <div className="admin-search-box">
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Cari kode order, nama pelanggan, WA, nama file..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-            />
-          </div>
-        </div>
+            )}
 
-        {error && (
-          <div className="login-error" style={{ marginBottom: 20 }}>
-            <Icon name="x" size="sm" />
-            <span>{error}</span>
+            <div className="staff-ws-search">
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Cari kode / pelanggan..."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+              />
+            </div>
+
+            <button
+              type="button"
+              className={`btn btn-sm ${effectiveShowDemo ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setShowDemo(v => !v)}
+            >
+              <Icon name="layers" size="sm" />
+              {orders.length === 0 ? 'Mode Demo' : showDemo ? 'Tutup Demo' : 'Contoh'}
+            </button>
+
+            <button type="button" className="btn btn-secondary btn-sm" onClick={load}>
+              <Icon name="refreshCw" size="sm" /> Refresh
+            </button>
+          </div>
+        </header>
+
+        {toastMsg && (
+          <div className="admin-os-toast success">
+            <Icon name="checkCircle" size="sm" />
+            <span>{toastMsg}</span>
           </div>
         )}
 
-        {/* DATE FOLDERS > USER ORDER FOLDERS > .TXT & IMAGE FILES */}
-        <div className="staff-date-groups">
-          {groupedByDate.length === 0 ? (
-            <div className="empty-state">
-              <Icon name="folder" size="xl" />
-              <h3>Tidak ada pesanan pada filter ini</h3>
-              <p>Coba ubah filter tanggal atau status di atas untuk melihat folder pesanan lainnya.</p>
+        <main className="admin-os-body">
+          {error && (
+            <div className="login-error" style={{ marginBottom: 16 }}>
+              <Icon name="x" size="sm" />
+              <span>{error}</span>
             </div>
-          ) : (
-            groupedByDate.map(([dateKey, dayOrders]) => {
-              const isDateCollapsed = !!collapsedDates[dateKey]
-              const totalPcs = dayOrders.reduce((acc, o) => acc + (Number(o.quantity) || 1), 0)
-              return (
-                <div key={dateKey} className="staff-date-group">
-                  <div
-                    className="staff-date-header"
-                    onClick={() => toggleDateCollapse(dateKey)}
-                  >
-                    <div className="staff-date-header-left">
-                      <div className="staff-date-folder-badge">
-                        <Icon name="folder" size="md" />
-                        <span>{dateKey}</span>
-                      </div>
-                      <div>
-                        <h3 className="staff-date-title">{formatReadableDateHeader(dateKey)}</h3>
-                        <p className="staff-date-sub">
-                          Folder Tanggal Google Drive: <code>/CetakBanner/{dateKey}/</code>
-                        </p>
-                      </div>
-                    </div>
+          )}
 
-                    <div className="staff-date-header-right">
-                      <span className="badge badge-purple">{dayOrders.length} Folder Order</span>
-                      <span className="badge badge-blue">{totalPcs} Pcs Banner</span>
+          {/* -----------------------------------------------------------
+              STATION 1 / 2 / 3: CLEAN MASTER-DETAIL ORDER DASHBOARD
+          ----------------------------------------------------------- */}
+          {(activeNav === 'production' || activeNav === 'shipping' || activeNav === 'completed') && (
+            <>
+              {/* Clean 3-Card KPI Strip matching Admin Dashboard feel */}
+              {activeNav === 'production' && (
+                <div className="admin-kpi-strip staff-kpi-3">
+                  <div className="admin-kpi-card">
+                    <div className="admin-kpi-icon purple"><Icon name="printer" size="md" /></div>
+                    <div>
+                      <div className="admin-kpi-val">{productionQueue.length} Order</div>
+                      <div className="admin-kpi-lbl">Antrean Produksi Aktif</div>
+                    </div>
+                  </div>
+                  <div className="admin-kpi-card">
+                    <div className="admin-kpi-icon amber"><Icon name="zap" size="md" /></div>
+                    <div>
+                      <div className="admin-kpi-val">
+                        {productionQueue.filter(o => o.turnaround === 'same_day').length} Urgent
+                      </div>
+                      <div className="admin-kpi-lbl">Prioritas Same-Day</div>
+                    </div>
+                  </div>
+                  <div className="admin-kpi-card">
+                    <div className="admin-kpi-icon blue"><Icon name="layers" size="md" /></div>
+                    <div>
+                      <div className="admin-kpi-val">
+                        {productionQueue.reduce((a, o) => a + (Number(o.quantity) || 1), 0)} Pcs
+                      </div>
+                      <div className="admin-kpi-lbl">Total Banner Dicetak</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="staff-ws-split">
+                <div className="staff-ws-queue">
+                  {currentList.length === 0 ? (
+                    <div className="empty-state" style={{ margin: 0 }}>
+                      <Icon name={activeNav === 'shipping' ? 'truck' : 'checkCircle'} size="xl" />
+                      <h3>
+                        {activeNav === 'production'
+                          ? 'Antrean cetak bersih!'
+                          : activeNav === 'shipping'
+                            ? 'Belum ada pengiriman aktif'
+                            : 'Belum ada pesanan selesai'}
+                      </h3>
+                      <p>Pesanan yang sesuai akan muncul otomatis di sini.</p>
+                    </div>
+                  ) : (
+                    currentList.map(order => (
+                      <CleanQueueRow
+                        key={order.id}
+                        order={order}
+                        isSelected={selectedOrder?.id === order.id}
+                        onSelect={setSelectedOrderId}
+                        permissions={staffPermissions}
+                        onQuickAdvance={handleQuickAdvance}
+                        busyOrderId={busyOrderId}
+                      />
+                    ))
+                  )}
+                </div>
+
+                <div className="staff-ws-inspector">
+                  <OrderInspectorPanel
+                    order={selectedOrder}
+                    permissions={staffPermissions}
+                    onRefresh={handleRefreshOrDemoMutate}
+                    onQuickAdvance={handleQuickAdvance}
+                    busyOrderId={busyOrderId}
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* -----------------------------------------------------------
+              STATION 4: DAILY DRIVE FOLDERS (.TXT + IMAGE ARCHIVE)
+          ----------------------------------------------------------- */}
+          {activeNav === 'folders' && (
+            <div className="staff-ws-split">
+              <div className="staff-ws-queue">
+                <div className="staff-date-filter-bar" style={{ marginBottom: 12 }}>
+                  <span className="staff-date-filter-label">
+                    <Icon name="calendar" size="sm" /> Folder Tanggal:
+                  </span>
+                  <div className="staff-date-pills">
+                    <button
+                      type="button"
+                      className={`staff-date-pill ${selectedDate === 'all' ? 'active' : ''}`}
+                      onClick={() => setSelectedDate('all')}
+                    >
+                      Semua ({activeOrdersList.length})
+                    </button>
+                    {allDateKeys.map(dKey => (
                       <button
+                        key={dKey}
                         type="button"
-                        className="staff-collapse-btn"
-                        title={isDateCollapsed ? 'Buka Folder Tanggal' : 'Tutup Folder Tanggal'}
+                        className={`staff-date-pill ${selectedDate === dKey ? 'active' : ''}`}
+                        onClick={() => setSelectedDate(dKey)}
                       >
-                        <Icon name="chevronDown" size="sm" />
+                        <Icon name="folder" size="sm" /> {dKey}
                       </button>
+                    ))}
+                  </div>
+                </div>
+
+                {archiveGroupedByDate.length === 0 ? (
+                  <div className="empty-state" style={{ margin: 0 }}>
+                    <Icon name="folder" size="xl" />
+                    <h3>Folder tanggal kosong</h3>
+                  </div>
+                ) : (
+                  archiveGroupedByDate.map(([dateKey, dayOrders]) => {
+                    const isCollapsed = Boolean(collapsedDates[dateKey])
+                    const totalPcs = dayOrders.reduce((acc, o) => acc + (Number(o.quantity) || 1), 0)
+                    return (
+                      <div key={dateKey} className="staff-date-group" style={{ marginBottom: 12 }}>
+                        <div
+                          className="staff-date-header"
+                          onClick={() => setCollapsedDates(prev => ({ ...prev, [dateKey]: !prev[dateKey] }))}
+                        >
+                          <div className="staff-date-header-left">
+                            <div className="staff-date-folder-badge">
+                              <Icon name="folder" size="sm" />
+                              <span>{dateKey}</span>
+                            </div>
+                            <div>
+                              <h3 className="staff-date-title">{formatReadableDateHeader(dateKey)}</h3>
+                              <p className="staff-date-sub">
+                                <code>/CetakBanner/{dateKey}/</code> • {dayOrders.length} Folder ({totalPcs} Pcs)
+                              </p>
+                            </div>
+                          </div>
+                          <button type="button" className="staff-collapse-btn">
+                            <Icon name="chevronDown" size="sm" />
+                          </button>
+                        </div>
+
+                        {!isCollapsed && (
+                          <div className="staff-date-orders-list" style={{ padding: 12, gap: 10 }}>
+                            {dayOrders.map(order => (
+                              <CleanQueueRow
+                                key={order.id}
+                                order={order}
+                                isSelected={selectedOrder?.id === order.id}
+                                onSelect={setSelectedOrderId}
+                                permissions={staffPermissions}
+                                onQuickAdvance={handleQuickAdvance}
+                                busyOrderId={busyOrderId}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+
+              <div className="staff-ws-inspector">
+                <OrderInspectorPanel
+                  order={selectedOrder}
+                  permissions={staffPermissions}
+                  onRefresh={handleRefreshOrDemoMutate}
+                  onQuickAdvance={handleQuickAdvance}
+                  busyOrderId={busyOrderId}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* -----------------------------------------------------------
+              STATION 5: CUSTOM SIZE CHECK PRICE DASHBOARD
+          ----------------------------------------------------------- */}
+          {activeNav === 'custom_price' && (
+            staffPermissions?.confirm_custom_price === false ? (
+              <div className="empty-state">
+                <Icon name="lock" size="xl" />
+                <h3>Izin Konfirmasi Harga Custom Dinonaktifkan</h3>
+                <p>Hubungi Admin jika Anda memerlukan akses untuk menyetujui harga ukuran custom.</p>
+              </div>
+            ) : (
+              <div className="admin-clean-split">
+                <div className="admin-cms-card">
+                  <div className="admin-cms-card-head">
+                    <div>
+                      <h3><Icon name="zap" size="sm" /> Permintaan Pelanggan ({pendingPriceRequests.length})</h3>
+                      <p>Masukkan harga untuk ukuran custom yang diajukan pelanggan.</p>
                     </div>
                   </div>
 
-                  {!isDateCollapsed && (
-                    <div className="staff-date-orders-list">
-                      {dayOrders.map(order => (
-                        <StaffOrderFolderCard
-                          key={order.id}
-                          order={order}
-                          dateKey={dateKey}
-                          permissions={staffPermissions}
-                          onRefresh={handleRefreshOrDemoMutate}
-                        />
+                  {pendingPriceRequests.length === 0 ? (
+                    <div className="admin-cms-empty">
+                      Tidak ada permintaan cek harga yang menunggu saat ini.
+                    </div>
+                  ) : (
+                    <div className="admin-staff-list">
+                      {pendingPriceRequests.map(req => (
+                        <div key={req.id} className="scp-request-card">
+                          <div className="scp-req-top">
+                            <span className="scp-req-dim">{req.w} × {req.h} cm</span>
+                            <span className="badge badge-yellow badge-sm">Menunggu</span>
+                          </div>
+                          <div className="scp-req-meta">
+                            <div><strong>{req.userName}</strong> ({req.userEmail})</div>
+                            <div>{((req.w * req.h) / 10000).toFixed(2)} m² • {formatDateTime(req.createdAt)}</div>
+                          </div>
+                          <div className="scp-req-actions">
+                            <div className="scp-price-field">
+                              <span className="scp-rp-prefix">Rp</span>
+                              <input
+                                type="number"
+                                min="1000"
+                                step="1000"
+                                className="form-input"
+                                placeholder="185000"
+                                value={priceInputs[req.id] || ''}
+                                onChange={e => setPriceInputs(prev => ({ ...prev, [req.id]: e.target.value }))}
+                              />
+                            </div>
+                            <button type="button" className="btn btn-green btn-sm" onClick={() => handleConfirmRequestPrice(req)}>
+                              <Icon name="check" size="sm" /> Konfirmasi
+                            </button>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => dismissPriceRequest(req.id)}>
+                              <Icon name="x" size="sm" />
+                            </button>
+                          </div>
+                        </div>
                       ))}
                     </div>
                   )}
                 </div>
-              )
-            })
+
+                <div className="admin-cms-card">
+                  <div className="admin-cms-card-head">
+                    <div>
+                      <h3><Icon name="shieldCheck" size="sm" /> Memori Harga Custom Otomatis ({savedCustomPricesList.length})</h3>
+                      <p>Pelanggan dengan dimensi berikut langsung mendapat harga otomatis.</p>
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleAddManualCustomPrice} className="admin-custom-quick-bar">
+                    <div className="admin-custom-dim-inputs">
+                      <input
+                        type="number"
+                        min="20"
+                        max="600"
+                        placeholder="L (cm)"
+                        value={manualCustomW}
+                        onChange={e => setManualCustomW(e.target.value)}
+                        required
+                      />
+                      <span>×</span>
+                      <input
+                        type="number"
+                        min="20"
+                        max="600"
+                        placeholder="T (cm)"
+                        value={manualCustomH}
+                        onChange={e => setManualCustomH(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <input
+                      type="number"
+                      min="1000"
+                      step="1000"
+                      placeholder="Harga Dasar (Rp)"
+                      value={manualCustomPrice}
+                      onChange={e => setManualCustomPrice(e.target.value)}
+                      required
+                    />
+                    <button type="submit" className="btn btn-primary btn-sm">+ Simpan Harga</button>
+                  </form>
+
+                  {savedCustomPricesList.length === 0 ? (
+                    <div className="admin-cms-empty">Belum ada ukuran custom tersimpan.</div>
+                  ) : (
+                    <div className="admin-staff-list">
+                      {savedCustomPricesList.map(item => (
+                        <div key={item.key} className="admin-staff-item">
+                          <div className="admin-staff-top">
+                            <div>
+                              <div className="admin-staff-name">
+                                <span className="admin-size-dimension-badge">{item.w} × {item.h} cm</span>
+                                <strong style={{ color: '#c4b5fd', fontSize: '1rem' }}>{formatIDR(item.price)}</strong>
+                              </div>
+                              <div className="admin-staff-email">
+                                Oleh {item.confirmedBy || 'Staff'} • {formatDateTime(item.confirmedAt)}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
           )}
-        </div>
+        </main>
       </div>
     </div>
   )
 }
-

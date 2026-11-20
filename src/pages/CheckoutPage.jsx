@@ -16,6 +16,7 @@ export default function CheckoutPage() {
     materials,
     grommets,
     turnarounds,
+    siteText,
     requestCustomSizePrice,
   } = useOrder()
   const { user, profile } = useAuth()
@@ -53,10 +54,10 @@ export default function CheckoutPage() {
     <div className="page active">
       <div className="container">
         <div className="checkout-header">
-          <div className="preflight-badge"><Icon name="checkCircle" size="sm" /> LANGKAH 4 DARI 4 — KONFIRMASI</div>
-          <h2>Konfirmasi Pesanan</h2>
+          <div className="preflight-badge"><Icon name="checkCircle" size="sm" /> {siteText?.checkoutPageEyebrow || 'LANGKAH 4 DARI 4 — KONFIRMASI'}</div>
+          <h2>{siteText?.checkoutPageTitle || 'Konfirmasi Pesanan'}</h2>
           <p className="checkout-desc">
-            Periksa kembali spesifikasi, file desain, dan alamat Anda. Setelah dikirim, pesanan langsung masuk ke antrean produksi.
+            {siteText?.checkoutPageDesc || 'Periksa kembali spesifikasi, file desain, dan alamat Anda. Setelah dikirim, pesanan langsung masuk ke antrean produksi.'}
           </p>
         </div>
 
@@ -88,7 +89,7 @@ export default function CheckoutPage() {
                 <div className="status-spec-item"><span className="spec-k">Material</span><strong className="spec-v">{material.name}</strong></div>
                 <div className="status-spec-item"><span className="spec-k">Finishing &amp; Grommet</span><strong className="spec-v">{grommet.name}</strong></div>
                 <div className="status-spec-item" style={{ gridColumn: '1 / -1' }}>
-                  <span className="spec-k">Kecepatan Produksi</span><strong className="spec-v">{turnaround.label}</strong>
+                  <span className="spec-k">Kecepatan Produksi</span><strong className="spec-v">{turnaround.label || turnaround.name}</strong>
                 </div>
               </div>
               {order.productionNotes && (

@@ -13,7 +13,9 @@ import OrdersPage from './pages/OrdersPage'
 import OrderStatusPage from './pages/OrderStatusPage'
 import AdminPage from './pages/AdminPage'
 import StaffPage from './pages/StaffPage'
+import Icon from './components/Icons'
 import { useAuth } from './context/AuthContext'
+import { useOrder } from './context/OrderContext'
 import { consumeReturnTo } from './lib/returnTo'
 import { useEffect } from 'react'
 
@@ -31,8 +33,23 @@ const STEPPER_ROUTES = ['/order', '/preview', '/checkout']
 export default function App() {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { user, loading, isProfileComplete } = useAuth()
+  const { user, loading, isProfileComplete, isAdmin, isStaff } = useAuth()
+  const { priceRequests } = useOrder()
   const isAuthPage = pathname === '/login' || pathname === '/signup'
+  const isAdminDashboard = pathname === '/admin'
+  const isStaffDashboard = pathname === '/staff'
+  const hideChrome = isAuthPage || isAdminDashboard || isStaffDashboard
+
+  let isAdminViewingSite = false
+  let isStaffViewingSite = false
+  try {
+    isAdminViewingSite = sessionStorage.getItem('cetakbanner:admin_viewing_site') === '1'
+    isStaffViewingSite = sessionStorage.getItem('cetakbanner:staff_viewing_site') === '1'
+  } catch { /* ignore */ }
+
+  // Redirect Admin to /admin and Staff to /staff on fresh session unless explicitly browsing the storefront
+  const shouldRedirectAdmin = !loading && user && isAdmin && !isAdminDashboard && !isAdminViewingSite
+  const shouldRedirectStaff = !loading && user && isStaff && !isAdmin && !isStaffDashboard && !isStaffViewingSite
 
   // Signed in but hasn't filled in contact & shipping details yet → they must do that first
   const mustCompleteProfile = !loading && user && !isProfileComplete && !PROFILE_EXEMPT.includes(pathname)
@@ -40,17 +57,33 @@ export default function App() {
   // After Google sign-in the browser lands on "/", so send the user back to where they were headed
   useEffect(() => {
     if (!user || !isProfileComplete) return
+    if (isAdmin && !isAdminViewingSite) {
+      consumeReturnTo()
+      if (pathname !== '/admin') navigate('/admin', { replace: true })
+      return
+    }
+    if (isStaff && !isAdmin && !isStaffViewingSite) {
+      consumeReturnTo()
+      if (pathname !== '/staff') navigate('/staff', { replace: true })
+      return
+    }
     const returnTo = consumeReturnTo()
     if (returnTo && returnTo !== pathname) navigate(returnTo, { replace: true })
-  }, [user, isProfileComplete]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user, isProfileComplete, isAdmin, isStaff]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pendingCustomCount = (priceRequests || []).filter(r => r.status === 'pending').length
 
   return (
     <>
       <ScrollToTop />
-      {!isAuthPage && <Navbar />}
+      {!hideChrome && <Navbar />}
       {STEPPER_ROUTES.includes(pathname) && <Stepper />}
 
-      {mustCompleteProfile ? (
+      {shouldRedirectAdmin ? (
+        <Navigate to="/admin" replace />
+      ) : shouldRedirectStaff ? (
+        <Navigate to="/staff" replace />
+      ) : mustCompleteProfile ? (
         <Navigate to="/profil" replace state={{ from: pathname }} />
       ) : (
         <Routes>
@@ -69,7 +102,7 @@ export default function App() {
         </Routes>
       )}
 
-      {!isAuthPage && (
+      {!hideChrome && (
         <>
           {/* Top edge: sits under the navbar, shows once you scroll and the navbar slides away */}
           <GradualBlur
@@ -101,6 +134,49 @@ export default function App() {
             zIndex={90}
           />
         </>
+      )}
+      {/* Chrome-style bottom-right floating bubbles — Admin sees Admin + Staff bubbles; Staff sees Staff bubble */}
+      {(isAdmin || isStaff) && !hideChrome && (
+        <div className="floating-role-bubbles">
+          {isStaff && (
+            <button
+              id="staff-floating-bubble"
+              type="button"
+              className="admin-floating-bubble staff-bubble"
+              onClick={() => {
+                try {
+                  sessionStorage.removeItem('cetakbanner:staff_viewing_site')
+                } catch { /* ignore */ }
+                navigate('/staff')
+              }}
+              aria-label="Buka Panel Staff"
+              title="Buka Panel Staff"
+            >
+              <Icon name="shieldCheck" size="md" />
+              {pendingCustomCount > 0 && (
+                <span className="bubble-notif-dot">{pendingCustomCount}</span>
+              )}
+              <span className="admin-bubble-tooltip">Panel Staff</span>
+            </button>
+          )}
+
+          {isAdmin && (
+            <button
+              id="admin-floating-bubble"
+              type="button"
+              className="admin-floating-bubble"
+              onClick={() => {
+                try { sessionStorage.removeItem('cetakbanner:admin_viewing_site') } catch { /* ignore */ }
+                navigate('/admin')
+              }}
+              aria-label="Buka Dashboard Admin"
+              title="Buka Dashboard Admin"
+            >
+              <Icon name="shield" size="md" />
+              <span className="admin-bubble-tooltip">Dashboard Admin</span>
+            </button>
+          )}
+        </div>
       )}
     </>
   )

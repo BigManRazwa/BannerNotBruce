@@ -90,10 +90,13 @@ export function AuthProvider({ children }) {
     const onStorage = (e) => {
       if (e.key === 'cetakbanner:staff_accounts_v1') checkLocalStaff()
     }
+    const onStaffUpdated = () => checkLocalStaff()
     window.addEventListener('storage', onStorage)
+    window.addEventListener('cetakbanner:staff-updated', onStaffUpdated)
     return () => {
       cancelled = true
       window.removeEventListener('storage', onStorage)
+      window.removeEventListener('cetakbanner:staff-updated', onStaffUpdated)
     }
   }, [user?.id, user?.email])
 
@@ -146,6 +149,10 @@ export function AuthProvider({ children }) {
   }
 
   const signOut = async () => {
+    try {
+      sessionStorage.removeItem('cetakbanner:admin_viewing_site')
+      sessionStorage.removeItem('cetakbanner:staff_viewing_site')
+    } catch { /* ignore */ }
     const { error } = await supabase.auth.signOut()
     return { error }
   }
@@ -167,7 +174,8 @@ export function AuthProvider({ children }) {
   }
 
   const isEmailAdmin = user?.email?.toLowerCase() === 'admin@gmail.com'
-  const effectiveRole = isEmailAdmin ? 'admin' : (role || (staffEntry ? 'staff' : null))
+  const isActiveStaffEntry = Boolean(staffEntry && staffEntry.active !== false)
+  const effectiveRole = isEmailAdmin ? 'admin' : (role || (isActiveStaffEntry ? 'staff' : null))
   const isStaff = effectiveRole === 'staff' || effectiveRole === 'admin'
   const isAdmin = effectiveRole === 'admin'
   const staffPermissions = isAdmin

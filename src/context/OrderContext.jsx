@@ -5,14 +5,14 @@ const OrderContext = createContext()
 
 // Default Banner sizes (metric, IDR)
 export const DEFAULT_SIZES = [
-  { id: 'sz-1', w: 60, h: 120, name: '60 × 120 cm', desc: 'Compact / Promosi Kecil & Pameran Mini', price: 85000, tag: '', categories: ['Semua Populer'] },
-  { id: 'sz-2', w: 90, h: 180, name: '90 × 180 cm', desc: 'Standar / Cocok untuk Acara & Pameran Besar', price: 150000, tag: 'Terpopuler', categories: ['Semua Populer'] },
-  { id: 'sz-3', w: 120, h: 240, name: '120 × 240 cm', desc: 'Besar / Outdoor, Toko, & Event Berskala Besar', price: 250000, tag: 'Outdoor', categories: ['Semua Populer', 'Outdoor Besar'] },
-  { id: 'sz-4', w: 60, h: 300, name: '60 × 300 cm', desc: 'Spanduk Panjang / Jalan, Gerbang, & Festival', price: 195000, tag: '', categories: ['Semua Populer', 'Spanduk & Horizontal'] },
-  { id: 'sz-5', w: 150, h: 240, name: '150 × 240 cm', desc: 'Extra Besar / Backdrop Panggung & Dekorasi', price: 350000, tag: 'Outdoor', categories: ['Semua Populer', 'Outdoor Besar'] },
-  { id: 'sz-6', w: 240, h: 120, name: '240 × 120 cm', desc: 'Trade Show / Dinding Booth & Background Foto', price: 320000, tag: '', categories: ['Semua Populer', 'Outdoor Besar', 'Spanduk & Horizontal'] },
-  { id: 'sz-7', w: 75, h: 200, name: '75 × 200 cm', desc: 'Roll Up / Stand Banner Portable & Presentasi', price: 275000, tag: 'Roll Up', categories: ['Semua Populer'] },
-  { id: 'sz-custom', w: 0, h: 0, name: 'Ukuran Custom', desc: 'Bebas tentukan dimensi sesuai kebutuhan Anda.', price: 0, tag: 'Custom', isCustom: true, categories: ['Semua Populer', 'Ukuran Custom'] },
+  { id: 'sz-1', w: 60, h: 120, name: '60 × 120 cm', desc: 'Compact / Promosi Kecil & Pameran Mini', price: 85000, tag: '', featuredOnFront: true, categories: ['Semua Populer'] },
+  { id: 'sz-2', w: 90, h: 180, name: '90 × 180 cm', desc: 'Standar / Cocok untuk Acara & Pameran Besar', price: 150000, tag: 'Terpopuler', featuredOnFront: true, categories: ['Semua Populer'] },
+  { id: 'sz-3', w: 120, h: 240, name: '120 × 240 cm', desc: 'Besar / Outdoor, Toko, & Event Berskala Besar', price: 250000, tag: 'Outdoor', featuredOnFront: true, categories: ['Semua Populer', 'Outdoor Besar'] },
+  { id: 'sz-4', w: 60, h: 300, name: '60 × 300 cm', desc: 'Spanduk Panjang / Jalan, Gerbang, & Festival', price: 195000, tag: '', featuredOnFront: true, categories: ['Semua Populer', 'Spanduk & Horizontal'] },
+  { id: 'sz-5', w: 150, h: 240, name: '150 × 240 cm', desc: 'Extra Besar / Backdrop Panggung & Dekorasi', price: 350000, tag: 'Outdoor', featuredOnFront: true, categories: ['Semua Populer', 'Outdoor Besar'] },
+  { id: 'sz-6', w: 240, h: 120, name: '240 × 120 cm', desc: 'Trade Show / Dinding Booth & Background Foto', price: 320000, tag: '', featuredOnFront: true, categories: ['Semua Populer', 'Outdoor Besar', 'Spanduk & Horizontal'] },
+  { id: 'sz-7', w: 75, h: 200, name: '75 × 200 cm', desc: 'Roll Up / Stand Banner Portable & Presentasi', price: 275000, tag: 'Roll Up', featuredOnFront: true, categories: ['Semua Populer'] },
+  { id: 'sz-custom', w: 0, h: 0, name: 'Ukuran Custom', desc: 'Bebas tentukan dimensi sesuai kebutuhan Anda.', price: 0, tag: 'Custom', isCustom: true, featuredOnFront: true, categories: ['Semua Populer', 'Ukuran Custom'] },
 ]
 
 export const DEFAULT_SIZE_CATEGORIES = [
@@ -71,6 +71,9 @@ export const DEFAULT_TURNAROUNDS = [
 export const DEFAULT_SITE_TEXT = {
   brandName: 'CetakBanner',
   phone: '0812-BANNER-ID',
+  navSizesLabel: 'Ukuran Banner',
+  navCustomLabel: 'Pesan Custom',
+  navPreviewLabel: 'Preview Desain',
   heroPillTag: 'Baru',
   heroPillText: 'Cetak cepat, siap kirim dalam 24 jam',
   heroTitleMain: 'Banner Custom Vinyl & Kain',
@@ -96,9 +99,14 @@ export const DEFAULT_SITE_TEXT = {
   sizeSectionEyebrow: 'Standardisasi & Dimensi Presisi',
   sizeSectionTitle: 'Ukuran Banner',
   sizeSectionDesc: '',
+  sizeCardPricePrefix: 'Mulai dari',
+  sizeCardCustomPriceLabel: 'Harga Tersedia',
+  sizeCardBtnLabel: 'Pilih Ukuran & Konfigurasi',
+  sizeCardCustomBtnLabel: 'Atur Pesanan Custom',
   materialSectionEyebrow: 'Material & Kualitas Cetak',
   materialSectionTitle: 'Spesifikasi Material & Kualitas',
   materialSectionDesc: 'Material pilihan terbaik untuk ketahanan tinggi, tahan cuaca, dan hasil cetak resolusi premium.',
+  materialIncludedLabel: 'Termasuk',
   ctaTitleMain: 'Siap membuat banner Anda',
   ctaTitleHighlight: 'bersinar?',
   ctaDesc: 'Upload desain sekarang dan dapatkan preview instan. Tim kami siap membantu jika Anda butuh bantuan.',
@@ -110,6 +118,11 @@ export const DEFAULT_SITE_TEXT = {
     { icon: 'layers', title: 'Spesifikasi Material', desc: '13oz & 18oz vinyl blockout, mesh tahan angin, welded hem, dan brass grommet.' },
     { icon: 'phone', title: 'Dukungan Langsung', desc: 'Tim spesialis siap membantu Senin-Jumat, 08:00-17:00 WIB.' },
   ],
+  orderPageEyebrow: 'LANGKAH 2 DARI 4 — KUSTOMISASI PESANAN',
+  orderPageTitleSuffix: 'Banner Vinyl Premium',
+  checkoutPageEyebrow: 'LANGKAH 4 DARI 4 — KONFIRMASI',
+  checkoutPageTitle: 'Konfirmasi Pesanan',
+  checkoutPageDesc: 'Periksa kembali spesifikasi, file desain, dan alamat Anda. Setelah dikirim, pesanan langsung masuk ke antrean produksi.',
 }
 
 export const DEFAULT_STAFF_ACCOUNTS = [
@@ -455,6 +468,7 @@ export function OrderProvider({ children }) {
   const updateStaffAccounts = async (nextList) => {
     setStaffAccounts(nextList)
     await persistSetting('staff_accounts', STAFF_ACCOUNTS_KEY, nextList)
+    window.dispatchEvent(new CustomEvent('cetakbanner:staff-updated'))
   }
 
   const updateOrder = (updates) => {
