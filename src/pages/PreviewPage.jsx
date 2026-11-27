@@ -8,6 +8,10 @@ import {
   fitScale,
   presetTransform,
   imageBox,
+  croppedImageBox,
+  normalizeCrop,
+  visualCropForRotation,
+  sourceCropFromVisual,
   analyzePlacement,
   imageStyle,
   getLocalDesignHistory,
@@ -47,7 +51,7 @@ export default function PreviewPage() {
   const [dragOver, setDragOver] = useState(false)
   const [imgNaturalSize, setImgNaturalSize] = useState({ w: 0, h: 0 })
   const [stagePx, setStagePx] = useState({ w: 0, h: 0 })
-  const [dragState, setDragState] = useState(null) // { type: 'move' | 'resize', startX, startY, startTransform }
+  const [dragState, setDragState] = useState(null) // { type: 'move' | 'resize' | 'crop', ... }
 
   // Design History state (combines local uploads + past Supabase orders)
   const [localDesigns, setLocalDesigns] = useState(() => getLocalDesignHistory())
@@ -128,7 +132,7 @@ export default function PreviewPage() {
       return presetTransform('cover', nw, nh, bannerW, bannerH, 0)
     }
     if (saved.mode === 'cover' || saved.mode === 'contain') {
-      return presetTransform(saved.mode, nw, nh, bannerW, bannerH, saved.rotation || 0)
+      return presetTransform(saved.mode, nw, nh, bannerW, bannerH, saved.rotation || 0, saved.crop)
     }
     return {
       mode: 'manual',
@@ -136,8 +140,15 @@ export default function PreviewPage() {
       x: Number(saved.x) || 0,
       y: Number(saved.y) || 0,
       scale: Math.max(0.1, Number(saved.scale) || 1),
+      crop: normalizeCrop(saved.crop),
     }
   }, [order.designTransform, imgNaturalSize.w, imgNaturalSize.h, bannerW, bannerH])
+
+  const hasCrop = useMemo(() => {
+    const c = activeTransform.crop
+    if (!c) return false
+    return c.left > 0.005 || c.top > 0.005 || c.right > 0.005 || c.bottom > 0.005
+  }, [activeTransform.crop])
 
   // Reference cover scale so the slider can show 100% = Fit Cover
   const baseCoverScale = useMemo(() => {
@@ -204,13 +215,13 @@ export default function PreviewPage() {
   const handleFitCover = () => {
     const nw = imgNaturalSize.w || 1000
     const nh = imgNaturalSize.h || 1000
-    setTransform(presetTransform('cover', nw, nh, bannerW, bannerH, activeTransform.rotation || 0))
+    setTransform(presetTransform('cover', nw, nh, bannerW, bannerH, activeTransform.rotation || 0, activeTransform.crop))
   }
 
   const handleFitContain = () => {
     const nw = imgNaturalSize.w || 1000
     const nh = imgNaturalSize.h || 1000
-    setTransform(presetTransform('contain', nw, nh, bannerW, bannerH, activeTransform.rotation || 0))
+    setTransform(presetTransform('contain', nw, nh, bannerW, bannerH, activeTransform.rotation || 0, activeTransform.crop))
   }
 
   const handleCenter = () => {
@@ -226,13 +237,20 @@ export default function PreviewPage() {
     const nw = imgNaturalSize.w || 1000
     const nh = imgNaturalSize.h || 1000
     if (activeTransform.mode === 'cover' || activeTransform.mode === 'contain') {
-      setTransform(presetTransform(activeTransform.mode, nw, nh, bannerW, bannerH, nextRot))
+      setTransform(presetTransform(activeTransform.mode, nw, nh, bannerW, bannerH, nextRot, activeTransform.crop))
     } else {
       setTransform({
         ...activeTransform,
         rotation: nextRot,
       })
     }
+  }
+
+  const handleResetCrop = () => {
+    setTransform({
+      ...activeTransform,
+      crop: { left: 0, top: 0, right: 0, bottom: 0 },
+    })
   }
 
   const handleReset = () => {
@@ -243,17 +261,24 @@ export default function PreviewPage() {
     setAdjustMode(false)
   }
 
-  // Interactive Pointer Drag (Move / Pan and Corner Resize)
-  const startPointerDrag = (e, type = 'move', corner = null) => {
+  // Interactive Pointer Drag (Move / Pan, Crop Edges/Corners, and Scale Resize)
+  const startPointerDrag = (e, type = 'move', handle = null) => {
     if (!canRenderImg) return
     e.preventDefault()
     e.stopPropagation()
+    const nw = imgNaturalSize.w || stagePx.w || 1000
+    const nh = imgNaturalSize.h || stagePx.h || 1000
+    const fullBox = imageBox(activeTransform, nw, nh, bannerW, bannerH)
+    const vCrop = visualCropForRotation(activeTransform.crop, activeTransform.rotation || 0)
     setDragState({
       type,
-      corner,
+      corner: handle,
+      edge: handle,
       startX: e.clientX,
       startY: e.clientY,
-      startTransform: { ...activeTransform },
+      startTransform: { ...activeTransform, crop: normalizeCrop(activeTransform.crop) },
+      startFullBox: fullBox,
+      startVisualCrop: vCrop,
     })
   }
 
@@ -274,17 +299,52 @@ export default function PreviewPage() {
           y: Math.max(-1.2, Math.min(1.2, dragState.startTransform.y + dy / bh)),
         })
       } else if (dragState.type === 'resize') {
+        const sv = dragState.startVisualCrop || { left: 0, top: 0, right: 0, bottom: 0 }
+        const visFracW = Math.max(0.1, 1 - (sv.left || 0) - (sv.right || 0))
+        const visFracH = Math.max(0.1, 1 - (sv.top || 0) - (sv.bottom || 0))
+        const visPxW = Math.max(40, (dragState.startFullBox?.bbW || 1) * bw * visFracW)
+        const visPxH = Math.max(40, (dragState.startFullBox?.bbH || 1) * bh * visFracH)
         const signX = dragState.corner?.includes('w') ? -1 : 1
         const signY = dragState.corner?.includes('n') ? -1 : 1
-        const deltaFrac = ((dx * signX) / bw + (dy * signY) / bh)
+        const deltaFrac = ((dx * signX) / (visPxW / 2) + (dy * signY) / (visPxH / 2)) / 2
         const nextScale = Math.max(
-          (baseCoverScale || 1) * 0.2,
-          Math.min((baseCoverScale || 1) * 3.0, dragState.startTransform.scale * (1 + deltaFrac))
+          (baseCoverScale || 1) * 0.15,
+          Math.min((baseCoverScale || 1) * 3.5, dragState.startTransform.scale * (1 + deltaFrac))
         )
         setTransform({
           ...dragState.startTransform,
           mode: 'manual',
           scale: nextScale,
+        })
+      } else if (dragState.type === 'crop') {
+        const edge = dragState.edge || ''
+        const fullPxW = Math.max(20, (dragState.startFullBox?.bbW || 1) * bw)
+        const fullPxH = Math.max(20, (dragState.startFullBox?.bbH || 1) * bh)
+        const dW = dx / fullPxW
+        const dH = dy / fullPxH
+        const sv = dragState.startVisualCrop || { left: 0, top: 0, right: 0, bottom: 0 }
+        let { left, top, right, bottom } = sv
+
+        if (edge.includes('w')) {
+          left = Math.max(0, Math.min(0.92 - right, sv.left + dW))
+        }
+        if (edge.includes('e')) {
+          right = Math.max(0, Math.min(0.92 - left, sv.right - dW))
+        }
+        if (edge.includes('n')) {
+          top = Math.max(0, Math.min(0.92 - bottom, sv.top + dH))
+        }
+        if (edge.includes('s')) {
+          bottom = Math.max(0, Math.min(0.92 - top, sv.bottom - dH))
+        }
+
+        const nextSrcCrop = sourceCropFromVisual(
+          { left, top, right, bottom },
+          dragState.startTransform.rotation || 0
+        )
+        setTransform({
+          ...dragState.startTransform,
+          crop: nextSrcCrop,
         })
       }
     }
@@ -314,23 +374,32 @@ export default function PreviewPage() {
       left: `${raw.left}px`,
       top: `${raw.top}px`,
       transform: raw.transform,
+      clipPath: raw.clipPath,
       maxWidth: 'none',
       maxHeight: 'none',
       transition: dragState ? 'none' : 'left 0.12s ease, top 0.12s ease, width 0.12s ease, height 0.12s ease, transform 0.18s ease',
     }
   }, [canRenderImg, stagePx.w, stagePx.h, imgNaturalSize.w, imgNaturalSize.h, activeTransform, dragState])
 
-  // Bounding box of the image in stage pixels (for drawing the crop/resize frame around the full image)
-  const imgBoundsPx = useMemo(() => {
+  // Uncropped reference frame & active cropped bounding box in stage pixels
+  const boundsDataPx = useMemo(() => {
     if (!canRenderImg || !stagePx.w || !stagePx.h) return null
     const nw = imgNaturalSize.w || stagePx.w
     const nh = imgNaturalSize.h || stagePx.h
-    const box = imageBox(activeTransform, nw, nh, bannerW, bannerH)
+    const cropped = croppedImageBox(activeTransform, nw, nh, bannerW, bannerH)
     return {
-      left: box.left * stagePx.w,
-      top: box.top * stagePx.h,
-      width: box.bbW * stagePx.w,
-      height: box.bbH * stagePx.h,
+      cropped: {
+        left: cropped.left * stagePx.w,
+        top: cropped.top * stagePx.h,
+        width: cropped.bbW * stagePx.w,
+        height: cropped.bbH * stagePx.h,
+      },
+      full: {
+        left: cropped.fullBox.left * stagePx.w,
+        top: cropped.fullBox.top * stagePx.h,
+        width: cropped.fullBox.bbW * stagePx.w,
+        height: cropped.fullBox.bbH * stagePx.h,
+      },
     }
   }, [canRenderImg, stagePx.w, stagePx.h, imgNaturalSize.w, imgNaturalSize.h, activeTransform, bannerW, bannerH])
 
@@ -715,9 +784,17 @@ export default function PreviewPage() {
               {/* Status Pill when Manual Adjust / Ghost Crop is active */}
               {canRenderImg && (
                 <div className="canvas-crop-hint">
-                  <Icon name="move" size="sm" />
+                  <Icon name={adjustMode ? 'crop' : 'move'} size="sm" />
                   <span>
-                    <strong>Area dalam garis merah</strong> = Tercetak penuh (100% jelas) • <strong>Area luar garis</strong> = Transparan (terpotong)
+                    {adjustMode ? (
+                      <>
+                        <strong>Mode Crop Aktif:</strong> Tarik garis tepi putih (atas/bawah/kiri/kanan) untuk crop • Tarik 4 sudut ungu untuk perbesar / perkecil • Seret gambar untuk geser
+                      </>
+                    ) : (
+                      <>
+                        <strong>Area dalam garis merah</strong> = Tercetak penuh (100% jelas) • <strong>Area luar garis</strong> = Transparan (terpotong)
+                      </>
+                    )}
                   </span>
                 </div>
               )}
@@ -743,27 +820,52 @@ export default function PreviewPage() {
                       style={computedImgStyle}
                       draggable={false}
                     />
-                    {/* Full image bounding box + corner resize handles when in Manual Adjust mode */}
-                    {adjustMode && imgBoundsPx && (
-                      <div
-                        className="canvas-image-bounds"
-                        style={{
-                          left: `${imgBoundsPx.left}px`,
-                          top: `${imgBoundsPx.top}px`,
-                          width: `${imgBoundsPx.width}px`,
-                          height: `${imgBoundsPx.height}px`,
-                        }}
-                      >
-                        {['nw', 'ne', 'sw', 'se'].map(corner => (
-                          <div
-                            key={corner}
-                            className={`crop-handle handle-${corner}`}
-                            title="Tarik sudut untuk mengubah ukuran gambar"
-                            onPointerDown={e => startPointerDrag(e, 'resize', corner)}
-                          />
-                        ))}
-                      </div>
-                    )}
+                  </div>
+                )}
+
+                {/* MANUAL CROP / RESIZE OVERLAY (4 edges crop independently, 4 corners control scale/size) */}
+                {canRenderImg && adjustMode && boundsDataPx && (
+                  <div className="canvas-ghost-layer" style={{ zIndex: 12 }}>
+                    {/* Reference frame of full uncropped image while cropping/resizing */}
+                    <div
+                      className="canvas-uncropped-ref"
+                      style={{
+                        left: `${boundsDataPx.full.left}px`,
+                        top: `${boundsDataPx.full.top}px`,
+                        width: `${boundsDataPx.full.width}px`,
+                        height: `${boundsDataPx.full.height}px`,
+                      }}
+                    />
+
+                    {/* Active Crop / Bounds Box */}
+                    <div
+                      className="canvas-image-bounds is-crop-mode"
+                      style={{
+                        left: `${boundsDataPx.cropped.left}px`,
+                        top: `${boundsDataPx.cropped.top}px`,
+                        width: `${boundsDataPx.cropped.width}px`,
+                        height: `${boundsDataPx.cropped.height}px`,
+                      }}
+                    >
+                      {/* 4 Side Edge Pill Handles to Crop Left / Right / Top / Bottom independently */}
+                      {['n', 's', 'w', 'e'].map(edge => (
+                        <div
+                          key={edge}
+                          className={`crop-edge-handle edge-${edge}`}
+                          title="Tarik tepi untuk memotong (crop) sisi gambar ini"
+                          onPointerDown={e => startPointerDrag(e, 'crop', edge)}
+                        />
+                      ))}
+                      {/* 4 Corner Handles for Scale / Size Control (Bigger / Smaller) */}
+                      {['nw', 'ne', 'sw', 'se'].map(corner => (
+                        <div
+                          key={corner}
+                          className={`crop-handle handle-${corner}`}
+                          title="Tarik sudut untuk memperbesar / memperkecil gambar"
+                          onPointerDown={e => startPointerDrag(e, 'resize', corner)}
+                        />
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -863,8 +965,19 @@ export default function PreviewPage() {
                     onClick={() => setAdjustMode(v => !v)}
                   >
                     <Icon name="crop" size="sm" />
-                    {adjustMode ? 'Selesai Atur Gambar' : 'Atur / Crop Gambar Manual'}
+                    {adjustMode ? 'Selesai Crop' : 'Crop Manual'}
                   </button>
+
+                  {hasCrop && (
+                    <button
+                      type="button"
+                      className="adjust-tool-btn reset-crop-pill"
+                      onClick={handleResetCrop}
+                      title="Kembalikan bagian gambar yang terpotong"
+                    >
+                      <Icon name="refreshCw" size="sm" /> Reset Crop
+                    </button>
+                  )}
 
                   <div className="adjust-divider" />
 

@@ -1,8 +1,14 @@
 {
   "rewrites": [
     {
-      "source": "/((?!assets/.*|materials/.*|.*\\..*).*)",
+      "source": "/((?!api/.*|assets/.*|materials/.*|.*\\..*).*)",
       "destination": "/index.html"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/gdrive-keepalive",
+      "schedule": "0 0 1 * *"
     }
   ]
 }

@@ -83,9 +83,22 @@ create table if not exists public.orders (
   contact          jsonb not null default '{}'::jsonb,  -- snapshot of the customer's profile at order time
   staff_notes      text,
 
+  gdrive_folder_id  text,
+  gdrive_folder_url text,
+  gdrive_file_id    text,
+  gdrive_file_url   text,
+  gdrive_synced_at  timestamptz,
+  gdrive_error      text,
+
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now()
 );
+alter table public.orders add column if not exists gdrive_folder_id  text;
+alter table public.orders add column if not exists gdrive_folder_url text;
+alter table public.orders add column if not exists gdrive_file_id    text;
+alter table public.orders add column if not exists gdrive_file_url   text;
+alter table public.orders add column if not exists gdrive_synced_at  timestamptz;
+alter table public.orders add column if not exists gdrive_error      text;
 create index if not exists orders_user_created_idx on public.orders (user_id, created_at desc);
 create index if not exists orders_status_idx on public.orders (status);
 alter table public.orders enable row level security;

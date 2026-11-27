@@ -74,6 +74,7 @@ export const DEFAULT_SITE_TEXT = {
   navSizesLabel: 'Ukuran Banner',
   navCustomLabel: 'Pesan Custom',
   navPreviewLabel: 'Preview Desain',
+  navOrdersLabel: 'Pesanan Saya',
   heroPillTag: 'Baru',
   heroPillText: 'Cetak cepat, siap kirim dalam 24 jam',
   heroTitleMain: 'Banner Custom Vinyl & Kain',

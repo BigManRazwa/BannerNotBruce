@@ -8,6 +8,7 @@ const navItems = [
   { path: '/', icon: 'ruler', textKey: 'navSizesLabel', fallback: 'Ukuran Banner' },
   { path: '/order', icon: 'edit', textKey: 'navCustomLabel', fallback: 'Pesan Custom', forceCustom: true },
   { path: '/preview', icon: 'eye', textKey: 'navPreviewLabel', fallback: 'Preview Desain' },
+  { path: '/pesanan', icon: 'clock', textKey: 'navOrdersLabel', fallback: 'Pesanan Saya', matchPrefix: '/pesanan', requiresAuth: true },
 ]
 
 export default function Navbar() {
@@ -110,22 +111,29 @@ export default function Navbar() {
           </div>
 
           <ul className="navbar-nav">
-            {navItems.map(item => (
-              <li key={item.path}>
-                <a
-                  className={location.pathname === item.path ? 'active' : ''}
-                  onClick={() => {
-                    if (item.forceCustom && customSizeIndex >= 0) {
-                      updateOrder({ selectedSize: customSizeIndex })
-                    }
-                    navigate(item.path)
-                  }}
-                >
-                  <Icon name={item.icon} size="sm" />
-                  {siteText?.[item.textKey] || item.fallback}
-                </a>
-              </li>
-            ))}
+            {navItems
+              .filter(item => !item.requiresAuth || Boolean(user))
+              .map(item => {
+                const isActive = item.matchPrefix
+                  ? location.pathname.startsWith(item.matchPrefix)
+                  : location.pathname === item.path
+                return (
+                  <li key={item.path}>
+                    <a
+                      className={isActive ? 'active' : ''}
+                      onClick={() => {
+                        if (item.forceCustom && customSizeIndex >= 0) {
+                          updateOrder({ selectedSize: customSizeIndex })
+                        }
+                        navigate(item.path)
+                      }}
+                    >
+                      <Icon name={item.icon} size="sm" />
+                      {siteText?.[item.textKey] || item.fallback}
+                    </a>
+                  </li>
+                )
+              })}
           </ul>
 
           <div className="navbar-right">

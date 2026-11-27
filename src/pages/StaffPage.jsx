@@ -11,6 +11,8 @@ import {
   getDesignUrl,
   subscribeToAllOrders,
   buildArrivalConfirmationEmail,
+  archiveOrderToDrive,
+  checkDriveHealth,
 } from '../lib/orders'
 import {
   ORDER_STAGES,
@@ -379,8 +381,14 @@ function CleanQueueRow({ order, isSelected, onSelect, permissions, onQuickAdvanc
       className={`staff-clean-row ${isSelected ? 'selected' : ''} ${order.turnaround === 'same_day' ? 'urgent' : ''}`}
       onClick={() => onSelect(order.id)}
     >
-      <div className="staff-clean-thumb">
-        {designUrl ? <img src={designUrl} alt={order.order_code} /> : <Icon name="image" size="md" />}
+      <div className="staff-clean-thumb" title={order.gdrive_synced_at && !designUrl ? 'File telah diarsipkan di Google Drive' : undefined}>
+        {designUrl ? (
+          <img src={designUrl} alt={order.order_code} />
+        ) : order.gdrive_synced_at ? (
+          <Icon name="cloud" size="md" />
+        ) : (
+          <Icon name="image" size="md" />
+        )}
       </div>
 
       <div className="staff-clean-info">
@@ -390,6 +398,7 @@ function CleanQueueRow({ order, isSelected, onSelect, permissions, onQuickAdvanc
           {order.turnaround === 'same_day' && <span className="badge badge-sm badge-red">Urgent</span>}
           {order.turnaround === 'express' && <span className="badge badge-sm badge-yellow">Express</span>}
           <span className={`badge badge-sm ${meta.badge}`}>{meta.label}</span>
+          {order.gdrive_synced_at && <span className="badge badge-sm badge-green">Drive ✓</span>}
         </div>
 
         <div className="staff-clean-line2">
@@ -438,12 +447,14 @@ function OrderInspectorPanel({ order, permissions, onRefresh, onQuickAdvance, bu
   const [copiedTxt, setCopiedTxt] = useState(false)
   const [copiedConfirmLink, setCopiedConfirmLink] = useState(false)
   const [busyLocal, setBusyLocal] = useState(false)
+  const [archivingDrive, setArchivingDrive] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
     setNote('')
     setShowTxtRaw(false)
     setError('')
+    setArchivingDrive(false)
   }, [order?.id])
 
   const txtContent = useMemo(() => (order ? buildOrderDescriptionTxt(order) : ''), [order])
@@ -552,6 +563,20 @@ function OrderInspectorPanel({ order, permissions, onRefresh, onQuickAdvance, bu
     }
   }
 
+  const handleArchiveDrive = async () => {
+    if (order.isDemo || archivingDrive) return
+    setArchivingDrive(true)
+    setError('')
+    try {
+      await archiveOrderToDrive(order.id)
+      await onRefresh()
+    } catch (err) {
+      setError(err.message || 'Gagal mengarsipkan ke Google Drive.')
+    } finally {
+      setArchivingDrive(false)
+    }
+  }
+
   const isBusy = busyLocal || busyOrderId === order.id
 
   return (
@@ -640,6 +665,12 @@ function OrderInspectorPanel({ order, permissions, onRefresh, onQuickAdvance, bu
                   alt={imgFileName}
                   onClick={() => window.open(designUrl, '_blank', 'noopener,noreferrer')}
                 />
+              ) : order.gdrive_synced_at ? (
+                <div className="staff-img-placeholder" style={{ color: 'var(--green)' }}>
+                  <Icon name="cloud" size="lg" />
+                  <span>File Desain Diarsipkan di Google Drive</span>
+                  <span style={{ fontSize: 11, opacity: 0.8 }}>{imgFileName}</span>
+                </div>
               ) : (
                 <div className="staff-img-placeholder">
                   <Icon name="image" size="lg" />
@@ -671,6 +702,64 @@ function OrderInspectorPanel({ order, permissions, onRefresh, onQuickAdvance, bu
               </div>
             )}
           </div>
+
+          {isCompleted && !order.isDemo && (
+            <div className={`staff-delivery-flow-card ${order.gdrive_synced_at ? 'status-completed' : 'status-delivered'}`}>
+              <div className="staff-delivery-title">
+                <Icon name="cloud" size="sm" />
+                <div>
+                  <h4>
+                    {order.gdrive_synced_at ? 'Arsip Google Drive Tersimpan ✓' : 'Arsipkan ke Google Drive'}
+                  </h4>
+                  <p>
+                    {order.gdrive_synced_at
+                      ? `Tersimpan (${dateKey}/${folderName}) • File Supabase telah dibersihkan`
+                      : order.gdrive_error && order.gdrive_error !== '__SYNCING__'
+                        ? `Sync tertunda: ${order.gdrive_error}`
+                        : order.gdrive_error === '__SYNCING__'
+                          ? 'Sedang mengunggah file ke Google Drive...'
+                          : 'Pindahkan file desain & .txt ke Google Drive agar Supabase tetap ringan.'}
+                  </p>
+                </div>
+              </div>
+              <div className="staff-delivery-actions">
+                {order.gdrive_synced_at ? (
+                  <>
+                    {order.gdrive_folder_url && (
+                      <a
+                        href={order.gdrive_folder_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-green btn-sm"
+                      >
+                        <Icon name="folder" size="sm" /> Buka Folder Drive
+                      </a>
+                    )}
+                    {order.gdrive_file_url && (
+                      <a
+                        href={order.gdrive_file_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-secondary btn-sm"
+                      >
+                        <Icon name="externalLink" size="sm" /> Lihat File
+                      </a>
+                    )}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={archivingDrive || isBusy}
+                    onClick={handleArchiveDrive}
+                  >
+                    <Icon name="cloud" size="sm" />
+                    {archivingDrive ? 'Mengunggah...' : 'Arsipkan & Bersihkan Supabase'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {['shipped', 'delivered', 'completed'].includes(order.status) && (
             <div className={`staff-delivery-flow-card status-${order.status}`}>
@@ -843,6 +932,24 @@ export default function StaffPage() {
   const [selectedDate, setSelectedDate] = useState('all')
   const [collapsedDates, setCollapsedDates] = useState({})
   const [toastMsg, setToastMsg] = useState('')
+  const [driveHealth, setDriveHealth] = useState(null)
+  const [checkingDrive, setCheckingDrive] = useState(false)
+  const [driveHealthErr, setDriveHealthErr] = useState('')
+
+  const handleRunDriveHealth = async (writeTest = false) => {
+    if (checkingDrive) return
+    setCheckingDrive(true)
+    setDriveHealthErr('')
+    try {
+      const report = await checkDriveHealth(writeTest)
+      setDriveHealth(report)
+      showToast(report.ok ? 'Semua koneksi Google Drive & Supabase OK!' : 'Ada bagian yang perlu dicek — lihat detail.')
+    } catch (err) {
+      setDriveHealthErr(err.message || 'Gagal menjalankan diagnosa sistem.')
+    } finally {
+      setCheckingDrive(false)
+    }
+  }
 
   const [priceInputs, setPriceInputs] = useState({})
   const [manualCustomW, setManualCustomW] = useState('')
@@ -1346,7 +1453,85 @@ export default function StaffPage() {
               STATION 4: DAILY DRIVE FOLDERS (.TXT + IMAGE ARCHIVE)
           ----------------------------------------------------------- */}
           {activeNav === 'folders' && (
-            <div className="staff-ws-split">
+            <>
+              <div className="admin-cms-card" style={{ marginBottom: 16 }}>
+                <div className="admin-cms-card-head" style={{ marginBottom: driveHealth || driveHealthErr ? 14 : 0 }}>
+                  <div>
+                    <h3><Icon name="cloud" size="sm" /> Diagnosa Sistem Google Drive (5 TB) &amp; Supabase</h3>
+                    <p>Cek koneksi environment Vercel, kolom database Supabase, bucket `designs`, OAuth token, dan akses folder `Antrean Cetak`.</p>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={checkingDrive}
+                      onClick={() => handleRunDriveHealth(false)}
+                    >
+                      <Icon name="refreshCw" size="sm" />
+                      {checkingDrive ? 'Mengecek...' : 'Cek Koneksi'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={checkingDrive}
+                      onClick={() => handleRunDriveHealth(true)}
+                      title="Sekaligus mengetes buat & hapus 1 file tes sementara di folder Google Drive"
+                    >
+                      <Icon name="zap" size="sm" />
+                      {checkingDrive ? 'Mengetes...' : 'Tes Lengkap (Tulis & Hapus Drive)'}
+                    </button>
+                  </div>
+                </div>
+
+                {driveHealthErr && (
+                  <div className="login-error" style={{ marginBottom: 0 }}>
+                    <Icon name="alertTriangle" size="sm" />
+                    <span>{driveHealthErr}</span>
+                  </div>
+                )}
+
+                {driveHealth && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {[
+                      ['env', 'Vercel Environment Variables'],
+                      ['supabaseDb', 'Supabase Orders & Kolom Drive'],
+                      ['supabaseStorage', 'Supabase Storage Bucket (designs)'],
+                      ['googleOAuth', 'Google OAuth Refresh Token'],
+                      ['googleDriveFolder', 'Folder Root Google Drive'],
+                      ...(driveHealth.checks?.googleDriveWriteTest ? [['googleDriveWriteTest', 'Tes Tulis & Hapus File Drive']] : []),
+                    ].map(([key, label]) => {
+                      const item = driveHealth.checks?.[key]
+                      if (!item) return null
+                      return (
+                        <div
+                          key={key}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 12,
+                            padding: '10px 12px',
+                            borderRadius: 8,
+                            border: '1px solid var(--border)',
+                            background: 'rgba(255,255,255,0.02)',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <span className={`badge badge-sm ${item.ok ? 'badge-green' : 'badge-red'}`}>
+                              {item.ok ? 'OK ✓' : 'GAGAL'}
+                            </span>
+                            <strong style={{ fontSize: 13 }}>{label}</strong>
+                          </div>
+                          <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{item.message}</span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="staff-ws-split">
               <div className="staff-ws-queue">
                 <div className="staff-date-filter-bar" style={{ marginBottom: 12 }}>
                   <span className="staff-date-filter-label">
@@ -1436,6 +1621,7 @@ export default function StaffPage() {
                 />
               </div>
             </div>
+            </>
           )}
 
           {/* -----------------------------------------------------------

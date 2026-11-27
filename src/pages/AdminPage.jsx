@@ -1008,7 +1008,7 @@ export default function AdminPage() {
                           />
                         </div>
                       </div>
-                      <div className="admin-cms-row-3">
+                      <div className="admin-cms-row-4">
                         <div className="admin-cms-field">
                           <label>Menu 1 (Beranda)</label>
                           <input
@@ -1031,6 +1031,14 @@ export default function AdminPage() {
                             type="text"
                             value={textDraft.navPreviewLabel || ''}
                             onChange={e => patchText('navPreviewLabel', e.target.value)}
+                          />
+                        </div>
+                        <div className="admin-cms-field">
+                          <label>Menu 4 (Pesanan Saya)</label>
+                          <input
+                            type="text"
+                            value={textDraft.navOrdersLabel || ''}
+                            onChange={e => patchText('navOrdersLabel', e.target.value)}
                           />
                         </div>
                       </div>

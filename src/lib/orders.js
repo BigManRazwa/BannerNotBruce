@@ -117,11 +117,35 @@ export async function createOrder({ order, profile, user }) {
 export async function listMyOrders(userId) {
   const { data, error } = await supabase
     .from('orders')
-    .select('id, order_code, status, size_name, width_cm, height_cm, material, quantity, total, created_at, updated_at')
+    .select('*, order_events(id, status, note, created_at)')
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
   if (error) throw new Error(friendlyError(error))
-  return data
+
+  const rows = data || []
+  for (const row of rows) {
+    row.order_events?.sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
+  }
+
+  // Sign image thumbnails in a single batch so Pesanan Saya shows real design previews
+  const thumbPaths = rows
+    .filter(r => r.design_path && (!r.design_mime || r.design_mime.startsWith('image/')))
+    .map(r => r.design_path)
+
+  const urlMap = {}
+  if (thumbPaths.length > 0) {
+    try {
+      const { data: signed } = await supabase.storage.from(DESIGN_BUCKET).createSignedUrls(thumbPaths, 3600)
+      for (const s of signed || []) {
+        if (s.signedUrl) urlMap[s.path] = s.signedUrl
+      }
+    } catch { /* ignore thumbnail signing errors */ }
+  }
+
+  return rows.map(r => ({
+    ...r,
+    thumbnail_url: urlMap[r.design_path] || null,
+  }))
 }
 
 export async function getOrderByCode(code) {
@@ -221,6 +245,42 @@ export async function updateOrderStatus(orderId, status, note = '') {
   })
   if (error) throw new Error(friendlyError(error))
   return data
+}
+
+async function callStaffServerApi(path, body = {}) {
+  const { data: { session } } = await supabase.auth.getSession()
+  const accessToken = session?.access_token
+  if (!accessToken) throw new Error('Sesi login tidak ditemukan.')
+
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(body),
+  })
+
+  const contentType = res.headers.get('content-type') || ''
+  if (!contentType.includes('application/json')) {
+    throw new Error(`Endpoint ${path} hanya aktif saat dijalankan di Vercel (atau vercel dev), bukan Vite dev biasa.`)
+  }
+
+  const payload = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(payload?.error || `Request ke ${path} gagal (${res.status})`)
+  }
+  return payload
+}
+
+/** Staff / Admin: archive a completed order to Google Drive and free Supabase Storage */
+export function archiveOrderToDrive(orderId) {
+  return callStaffServerApi('/api/gdrive-sync', { orderId })
+}
+
+/** Staff / Admin: run live end-to-end health check for Vercel env, Supabase schema/storage, and Google Drive */
+export function checkDriveHealth(writeTest = false) {
+  return callStaffServerApi('/api/gdrive-health', { writeTest })
 }
 
 /** Customer (or Staff): confirm that the delivered banner is in the customer's hands -> marks order 'completed' */

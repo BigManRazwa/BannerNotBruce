@@ -1,10 +1,52 @@
-// Geometry for placing a design on the banner.
+// Geometry for placing & cropping a design on the banner.
 //
 // A placement ("transform") is stored relative to the banner so it stays valid at any zoom level:
 //   x, y      offset of the image centre from the banner centre, as a fraction of banner width / height
 //   scale     width of the image (along its own axis) as a fraction of banner width
 //   rotation  0 | 90 | 180 | 270 — quarter turns only, so everything stays axis-aligned
+//   crop      { left, top, right, bottom } in 0..0.9 fractions trimmed from each edge of the source image
 //   mode      'cover' | 'contain' (auto-fit, recalculated when the banner size changes) or 'manual'
+
+export const DEFAULT_CROP = { left: 0, top: 0, right: 0, bottom: 0 }
+
+export function normalizeCrop(crop) {
+  if (!crop) return { ...DEFAULT_CROP }
+  let left = Math.max(0, Math.min(0.85, Number(crop.left) || 0))
+  let right = Math.max(0, Math.min(0.85, Number(crop.right) || 0))
+  if (left + right > 0.9) {
+    const k = 0.9 / (left + right)
+    left *= k
+    right *= k
+  }
+  let top = Math.max(0, Math.min(0.85, Number(crop.top) || 0))
+  let bottom = Math.max(0, Math.min(0.85, Number(crop.bottom) || 0))
+  if (top + bottom > 0.9) {
+    const k = 0.9 / (top + bottom)
+    top *= k
+    bottom *= k
+  }
+  return { left, top, right, bottom }
+}
+
+/** Map source-image crop edges -> visual screen-space insets based on quarter-turn rotation. */
+export function visualCropForRotation(crop, rotation = 0) {
+  const c = normalizeCrop(crop)
+  const rot = ((rotation % 360) + 360) % 360
+  if (rot === 90) return { left: c.bottom, top: c.left, right: c.top, bottom: c.right }
+  if (rot === 180) return { left: c.right, top: c.bottom, right: c.left, bottom: c.top }
+  if (rot === 270) return { left: c.top, top: c.right, right: c.bottom, bottom: c.left }
+  return c
+}
+
+/** Map visual screen-space insets back to source-image crop edges for the current rotation. */
+export function sourceCropFromVisual(vCrop, rotation = 0) {
+  const v = normalizeCrop(vCrop)
+  const rot = ((rotation % 360) + 360) % 360
+  if (rot === 90) return normalizeCrop({ left: v.top, top: v.right, right: v.bottom, bottom: v.left })
+  if (rot === 180) return normalizeCrop({ left: v.right, top: v.bottom, right: v.left, bottom: v.top })
+  if (rot === 270) return normalizeCrop({ left: v.bottom, top: v.left, right: v.top, bottom: v.right })
+  return v
+}
 
 const RENDERABLE = /^image\/(jpe?g|png|webp|gif|bmp|svg\+xml|avif)$/i
 
@@ -23,11 +65,18 @@ export function fitScale(mode, nw, nh, bannerW, bannerH, rotation = 0) {
   return mode === 'contain' ? Math.min(aspect, ratio) : Math.max(aspect, ratio)
 }
 
-export function presetTransform(mode, nw, nh, bannerW, bannerH, rotation = 0) {
-  return { mode, rotation, x: 0, y: 0, scale: fitScale(mode, nw, nh, bannerW, bannerH, rotation) }
+export function presetTransform(mode, nw, nh, bannerW, bannerH, rotation = 0, existingCrop = null) {
+  return {
+    mode,
+    rotation,
+    x: 0,
+    y: 0,
+    scale: fitScale(mode, nw, nh, bannerW, bannerH, rotation),
+    crop: normalizeCrop(existingCrop),
+  }
 }
 
-/** Image bounding box in banner fractions (0 = left/top edge, 1 = right/bottom edge). */
+/** Full uncropped image bounding box in banner fractions (0 = left/top edge, 1 = right/bottom edge). */
 export function imageBox(t, nw, nh, bannerW, bannerH) {
   const widthCm = t.scale * bannerW
   const heightCm = widthCm / (nw / nh)
@@ -39,16 +88,29 @@ export function imageBox(t, nw, nh, bannerW, bannerH) {
   return { left: cx - bbW / 2, right: cx + bbW / 2, top: cy - bbH / 2, bottom: cy + bbH / 2, bbW, bbH, widthCm }
 }
 
-/** Real print metrics for the current placement. */
+/** Kept (cropped) image bounding box in banner fractions. */
+export function croppedImageBox(t, nw, nh, bannerW, bannerH) {
+  const full = imageBox(t, nw, nh, bannerW, bannerH)
+  const vc = visualCropForRotation(t.crop, t.rotation || 0)
+  const left = full.left + vc.left * full.bbW
+  const right = full.right - vc.right * full.bbW
+  const top = full.top + vc.top * full.bbH
+  const bottom = full.bottom - vc.bottom * full.bbH
+  const bbW = Math.max(0.01, right - left)
+  const bbH = Math.max(0.01, bottom - top)
+  return { ...full, left, right, top, bottom, bbW, bbH, fullBox: full, visualCrop: vc }
+}
+
+/** Real print metrics for the current placement + crop. */
 export function analyzePlacement(t, nw, nh, bannerW, bannerH) {
-  const box = imageBox(t, nw, nh, bannerW, bannerH)
+  const box = croppedImageBox(t, nw, nh, bannerW, bannerH)
   const overlapW = Math.max(0, Math.min(1, box.right) - Math.max(0, box.left))
   const overlapH = Math.max(0, Math.min(1, box.bottom) - Math.max(0, box.top))
   const overlap = overlapW * overlapH
   return {
-    coverage: overlap,                          // share of the banner covered by the image
-    visible: overlap / (box.bbW * box.bbH),     // share of the image that ends up on the banner
-    dpi: nw / (box.widthCm / 2.54),             // effective print resolution
+    coverage: overlap,                                    // share of the banner covered by the kept cropped image
+    visible: overlap / Math.max(0.0001, box.bbW * box.bbH), // share of the kept cropped image inside the banner
+    dpi: nw / (box.widthCm / 2.54),                       // effective print resolution
   }
 }
 
@@ -56,12 +118,17 @@ export function analyzePlacement(t, nw, nh, bannerW, bannerH) {
 export function imageStyle(t, nw, nh, bw, bh) {
   const w = t.scale * bw
   const h = w / (nw / nh)
+  const c = normalizeCrop(t.crop)
+  const hasCrop = c.left > 0.001 || c.top > 0.001 || c.right > 0.001 || c.bottom > 0.001
   return {
     width: w,
     height: h,
     left: (0.5 + t.x) * bw - w / 2,
     top: (0.5 + t.y) * bh - h / 2,
     transform: t.rotation ? `rotate(${t.rotation}deg)` : undefined,
+    clipPath: hasCrop
+      ? `inset(${(c.top * 100).toFixed(3)}% ${(c.right * 100).toFixed(3)}% ${(c.bottom * 100).toFixed(3)}% ${(c.left * 100).toFixed(3)}%)`
+      : undefined,
   }
 }
 
@@ -101,9 +168,19 @@ export async function renderComposite({ src, transform, bannerW, bannerH, maxSid
 
   const w = t.scale * outW
   const h = w / (nw / nh)
+  const c = normalizeCrop(t.crop)
+  const sx = c.left * nw
+  const sy = c.top * nh
+  const sw = Math.max(1, (1 - c.left - c.right) * nw)
+  const sh = Math.max(1, (1 - c.top - c.bottom) * nh)
+  const dw = (sw / nw) * w
+  const dh = (sh / nh) * h
+  const dx = -w / 2 + c.left * w
+  const dy = -h / 2 + c.top * h
+
   ctx.translate((0.5 + t.x) * outW, (0.5 + t.y) * outH)
   ctx.rotate((t.rotation * Math.PI) / 180)
-  ctx.drawImage(img, -w / 2, -h / 2, w, h)
+  ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh)
 
   const blob = await new Promise((resolve, reject) =>
     canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Gagal membuat file cetak'))), 'image/jpeg', 0.92)

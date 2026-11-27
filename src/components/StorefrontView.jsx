@@ -293,6 +293,7 @@ export default function StorefrontView({
               <span className="active"><Icon name="ruler" size="sm" /> {siteText.navSizesLabel || 'Ukuran Banner'}</span>
               <span><Icon name="edit" size="sm" /> {siteText.navCustomLabel || 'Pesan Custom'}</span>
               <span><Icon name="eye" size="sm" /> {siteText.navPreviewLabel || 'Preview Desain'}</span>
+              <span><Icon name="clock" size="sm" /> {siteText.navOrdersLabel || 'Pesanan Saya'}</span>
             </div>
             <div className="navbar-phone">
               <Icon name="phone" size="sm" />

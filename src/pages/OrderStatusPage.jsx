@@ -42,7 +42,11 @@ export default function OrderStatusPage() {
   }, [order?.id, load])
 
   useEffect(() => {
-    if (order?.design_path) getDesignUrl(order.design_path).then(setDesignUrl)
+    if (!order?.design_path) {
+      setDesignUrl(null)
+      return
+    }
+    getDesignUrl(order.design_path).then(setDesignUrl)
   }, [order?.design_path])
 
   if (loading) return <PageLoader />
@@ -268,7 +272,9 @@ export default function OrderStatusPage() {
                   <strong className="spec-v">
                     {designUrl
                       ? <a href={designUrl} target="_blank" rel="noreferrer">{order.design_name} ↗</a>
-                      : order.design_name || '—'}
+                      : order.gdrive_synced_at
+                        ? `${order.design_name || 'File Desain'} (Diarsipkan di Google Drive)`
+                        : order.design_name || '—'}
                   </strong>
                 </div>
               </div>
