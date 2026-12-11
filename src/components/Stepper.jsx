@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, Link } from 'react-router-dom'
 import Icon from './Icons'
 
 const steps = [
@@ -10,22 +10,21 @@ const steps = [
 
 export default function Stepper() {
   const location = useLocation()
-  const navigate = useNavigate()
   const currentIdx = steps.findIndex(s => s.path === location.pathname)
 
   return (
     <div className="stepper">
       {steps.map((step, i) => (
         <div key={step.path} style={{ display: 'contents' }}>
-          <div
+          <Link
+            to={step.path}
             className={`stepper-step ${i === currentIdx ? 'active' : ''} ${i < currentIdx ? 'completed' : ''}`}
-            onClick={() => navigate(step.path)}
           >
             <div className="step-circle">
               {i < currentIdx ? <Icon name="check" size="sm" /> : i + 1}
             </div>
             <span>{step.label}</span>
-          </div>
+          </Link>
           {i < steps.length - 1 && (
             <div className={`stepper-line ${i < currentIdx ? 'completed' : ''}`} />
           )}

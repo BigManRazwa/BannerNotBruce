@@ -1,10 +1,18 @@
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 
-export function PageLoader() {
+export function PageLoader({ text = 'Memuat halaman, mohon tunggu...' } = {}) {
   return (
     <div className="page-loader">
-      <span className="login-spinner" />
+      <div className="page-loader-card">
+        <div className="page-loader-orb">
+          <span className="login-spinner" />
+        </div>
+        <div className="page-loader-text">
+          <strong>Loading, please wait...</strong>
+          <span>{text}</span>
+        </div>
+      </div>
     </div>
   )
 }

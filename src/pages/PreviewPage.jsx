@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import Icon from '../components/Icons'
 import { useOrder, SIZES, MATERIALS, formatIDR } from '../context/OrderContext'
 import { useAuth } from '../context/AuthContext'
@@ -21,7 +21,6 @@ import {
 import { listMyDesigns, downloadDesign } from '../lib/orders'
 
 export default function PreviewPage() {
-  const navigate = useNavigate()
   const { user } = useAuth()
   const { order, updateOrder, getPrice, sizes: SIZES, materials: MATERIALS } = useOrder()
   const price = getPrice()
@@ -44,10 +43,13 @@ export default function PreviewPage() {
   const [zoom, setZoom] = useState(100)
   const [adjustMode, setAdjustMode] = useState(false)
   const [overlays, setOverlays] = useState({
-    cutBleed: true,
+    bleed: true,
+    cutLine: true,
+    safeZone: true,
     grommets: true,
     ghostOverflow: true,
   })
+  const toggleOverlay = (key) => setOverlays(p => ({ ...p, [key]: !p[key] }))
   const [dragOver, setDragOver] = useState(false)
   const [imgNaturalSize, setImgNaturalSize] = useState({ w: 0, h: 0 })
   const [stagePx, setStagePx] = useState({ w: 0, h: 0 })
@@ -64,6 +66,7 @@ export default function PreviewPage() {
   const fileInputRef = useRef(null)
   const stageRef = useRef(null)
   const historyRef = useRef(null)
+  const didDragMoveRef = useRef(false)
 
   const imageUrl = order.uploadedFileUrl
   const fileMime = order.uploadedFile?.type || 'image/jpeg'
@@ -261,11 +264,23 @@ export default function PreviewPage() {
     setAdjustMode(false)
   }
 
+  // Escape key dismisses active resize / crop handles
+  useEffect(() => {
+    if (!adjustMode) return
+    const onKey = (e) => {
+      if (e.key === 'Escape') setAdjustMode(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [adjustMode])
+
   // Interactive Pointer Drag (Move / Pan, Crop Edges/Corners, and Scale Resize)
   const startPointerDrag = (e, type = 'move', handle = null) => {
     if (!canRenderImg) return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
     e.preventDefault()
     e.stopPropagation()
+    didDragMoveRef.current = false
     const nw = imgNaturalSize.w || stagePx.w || 1000
     const nh = imgNaturalSize.h || stagePx.h || 1000
     const fullBox = imageBox(activeTransform, nw, nh, bannerW, bannerH)
@@ -291,7 +306,12 @@ export default function PreviewPage() {
       const dx = e.clientX - dragState.startX
       const dy = e.clientY - dragState.startY
 
+      if (Math.hypot(dx, dy) >= 4) {
+        didDragMoveRef.current = true
+      }
+
       if (dragState.type === 'move') {
+        if (!didDragMoveRef.current) return
         setTransform({
           ...dragState.startTransform,
           mode: 'manual',
@@ -350,6 +370,11 @@ export default function PreviewPage() {
     }
 
     const handlePointerUp = () => {
+      // Plain click on the image without dragging toggles Resize & Manual Crop handles
+      if (dragState?.type === 'move' && !didDragMoveRef.current) {
+        setAdjustMode(v => !v)
+      }
+      didDragMoveRef.current = false
       setDragState(null)
     }
 
@@ -777,6 +802,11 @@ export default function PreviewPage() {
             {/* Canvas Wrapper */}
             <div
               className={`preview-canvas-wrapper ${adjustMode ? 'adjust-active' : ''}`}
+              onPointerDown={e => {
+                if (!adjustMode) return
+                if (e.target.closest('.preview-stage, .canvas-adjust-bar, .canvas-upload-actions, button, a, input, select')) return
+                setAdjustMode(false)
+              }}
               onDragOver={e => { e.preventDefault(); setDragOver(true) }}
               onDragLeave={() => setDragOver(false)}
               onDrop={handleDrop}
@@ -788,11 +818,11 @@ export default function PreviewPage() {
                   <span>
                     {adjustMode ? (
                       <>
-                        <strong>Mode Crop Aktif:</strong> Tarik garis tepi putih (atas/bawah/kiri/kanan) untuk crop • Tarik 4 sudut ungu untuk perbesar / perkecil • Seret gambar untuk geser
+                        <strong>Resize &amp; Crop Manual Aktif:</strong> Tarik garis tepi putih untuk crop • Tarik 4 sudut ungu untuk resize • Seret gambar untuk geser
                       </>
                     ) : (
                       <>
-                        <strong>Area dalam garis merah</strong> = Tercetak penuh (100% jelas) • <strong>Area luar garis</strong> = Transparan (terpotong)
+                        <strong>Klik gambar</strong> untuk munculkan Resize &amp; Crop Manual • Seret untuk geser • Area luar = Transparan
                       </>
                     )}
                   </span>
@@ -818,6 +848,7 @@ export default function PreviewPage() {
                       aria-hidden="true"
                       className="canvas-ghost-img"
                       style={computedImgStyle}
+                      onPointerDown={e => canRenderImg && startPointerDrag(e, 'move')}
                       draggable={false}
                     />
                   </div>
@@ -893,13 +924,9 @@ export default function PreviewPage() {
 
                   {/* Canvas Guides (Bleed, Cut Line, Safe Zone, Grommets) */}
                   <div className="canvas-guides">
-                    {overlays.cutBleed && (
-                      <>
-                        <div className="bleed-zone" />
-                        <div className="cut-line" />
-                        <div className="safe-zone" />
-                      </>
-                    )}
+                    {overlays.bleed && <div className="bleed-zone" />}
+                    {overlays.cutLine && <div className="cut-line" />}
+                    {overlays.safeZone && <div className="safe-zone" />}
                     {overlays.grommets && getGrommetPositions().map((pos, i) => (
                       <div
                         key={i}
@@ -1068,12 +1095,29 @@ export default function PreviewPage() {
               </div>
             </div>
 
-            {/* Legend */}
-            <div className="canvas-legend">
-              <div className="legend-item"><span className="legend-dot green" /> Bleed (1.5 cm)</div>
-              <div className="legend-item"><span className="legend-dot" style={{ background: 'var(--red)' }} /> Garis Potong ({bannerW} × {bannerH} cm)</div>
-              <div className="legend-item"><span className="legend-dot" style={{ background: 'var(--yellow)' }} /> Safe Art Zone</div>
-              <div className="legend-item"><span className="legend-dot" style={{ background: 'var(--accent)' }} /> Grommet (60 cm O.C.)</div>
+            {/* Border Guide Toggle Bar (Bleed, Garis Potong, Safe Art Zone, Grommet) */}
+            <div className="canvas-legend" role="group" aria-label="Toggle Border Panduan Cetak">
+              {[
+                { key: 'bleed', tone: 'tone-green', dotColor: 'var(--green)', label: 'Bleed (1.5 cm)' },
+                { key: 'cutLine', tone: 'tone-red', dotColor: 'var(--red)', label: `Garis Potong (${bannerW} × ${bannerH} cm)` },
+                { key: 'safeZone', tone: 'tone-yellow', dotColor: 'var(--yellow)', label: 'Safe Art Zone' },
+                { key: 'grommets', tone: 'tone-purple', dotColor: 'var(--accent)', label: 'Grommet (60 cm O.C.)' },
+              ].map(item => {
+                const isOn = Boolean(overlays[item.key])
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    aria-pressed={isOn}
+                    className={`legend-item legend-toggle ${item.tone} ${isOn ? 'active' : 'off'}`}
+                    onClick={() => toggleOverlay(item.key)}
+                    title={`${isOn ? 'Sembunyikan' : 'Tampilkan'} ${item.label}`}
+                  >
+                    <span className="legend-dot" style={{ background: item.dotColor }} />
+                    <span>{item.label}</span>
+                  </button>
+                )
+              })}
             </div>
           </div>
 
@@ -1142,11 +1186,13 @@ export default function PreviewPage() {
             <div className="preflight-section">
               <div className="preflight-section-title">Overlay Panduan Proof</div>
               {[
-                ['cutBleed', 'Garis Potong & Bleed'],
+                ['bleed', 'Border Bleed (1.5 cm)'],
+                ['cutLine', 'Border Garis Potong'],
+                ['safeZone', 'Border Safe Art Zone'],
                 ['grommets', 'Grommet (Setiap 60 cm)'],
                 ['ghostOverflow', 'Tampilkan Area Luar (Transparan)'],
               ].map(([key, label]) => (
-                <div key={key} className="overlay-toggle" onClick={() => setOverlays(p => ({ ...p, [key]: !p[key] }))}>
+                <div key={key} className="overlay-toggle" onClick={() => toggleOverlay(key)}>
                   <span className="toggle-label">{label}</span>
                   <div className={`toggle-switch ${overlays[key] ? 'active' : ''}`} />
                 </div>
@@ -1193,9 +1239,9 @@ export default function PreviewPage() {
               )}
             </div>
 
-            <div className="back-link" onClick={() => navigate('/order')}>
+            <Link to="/order" className="back-link">
               <Icon name="arrowLeft" size="sm" /> Edit Spek Lengkap di Halaman Order
-            </div>
+            </Link>
           </div>
         </div>
 
@@ -1310,21 +1356,30 @@ export default function PreviewPage() {
             <span className="score-label">Skor Preflight:</span>
             <span className="score-value">{preflightScore !== null ? `${preflightScore}/100` : '—/100'}</span>
           </div>
-          <button
-            type="button"
-            className="approve-btn"
-            onClick={() => {
-              if (order.selectedSize === null) {
-                updateOrder({ selectedSize: activeSizeIdx })
-              }
-              navigate('/checkout')
-            }}
-            disabled={!imageUrl}
-            style={!imageUrl ? { opacity: 0.5, cursor: 'not-allowed' } : {}}
-          >
-            Setujui Proof ({bannerW}×{bannerH} cm) & Lanjutkan ({formatIDR(price.total)})
-            <Icon name="arrowRight" />
-          </button>
+          {imageUrl ? (
+            <Link
+              to="/checkout"
+              className="approve-btn"
+              onClick={() => {
+                if (order.selectedSize === null) {
+                  updateOrder({ selectedSize: activeSizeIdx })
+                }
+              }}
+            >
+              Setujui Proof ({bannerW}×{bannerH} cm) & Lanjutkan ({formatIDR(price.total)})
+              <Icon name="arrowRight" />
+            </Link>
+          ) : (
+            <button
+              type="button"
+              className="approve-btn"
+              disabled
+              style={{ opacity: 0.5, cursor: 'not-allowed' }}
+            >
+              Setujui Proof ({bannerW}×{bannerH} cm) & Lanjutkan ({formatIDR(price.total)})
+              <Icon name="arrowRight" />
+            </button>
+          )}
         </div>
       </div>
     </div>

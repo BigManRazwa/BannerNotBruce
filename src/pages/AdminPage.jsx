@@ -1,7 +1,10 @@
 import { useState, useEffect, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import Icon from '../components/Icons'
 import UserSiteDemoPane from '../components/UserSiteDemoPane'
+import AdminPromoCenter from '../components/AdminPromoCenter'
+import DiscountCouponStudio from '../components/DiscountCouponStudio'
+import AdminMidtransPanel from '../components/AdminMidtransPanel'
 import { useAuth } from '../context/AuthContext'
 import {
   useOrder,
@@ -38,6 +41,18 @@ const PERMISSION_DEFINITIONS = [
     desc: 'Bantu perbarui daftar ukuran atau harga material.',
   },
   {
+    key: 'manage_discounts',
+    label: 'Kelola Diskon, Sale & Kupon',
+    shortLabel: 'Diskon & Kupon',
+    desc: 'Atur global sale (Black Friday), diskon per item, dan generate kode kupon.',
+  },
+  {
+    key: 'handle_support',
+    label: 'Balas Chat Customer Service',
+    shortLabel: 'Customer Service',
+    desc: 'Membaca dan membalas pesan bantuan langsung dari pelanggan.',
+  },
+  {
     key: 'delete_orders',
     label: 'Batalkan Pesanan',
     shortLabel: 'Batalkan Order',
@@ -66,6 +81,20 @@ const NAV_GROUPS = [
       { id: 'studio', label: 'Live Site Studio (Teks)', icon: 'edit', hasDemo: true },
       { id: 'sizes', label: 'Ukuran Unggulan & Tag', icon: 'ruler', hasDemo: true },
       { id: 'materials', label: 'Material & Harga Cetak', icon: 'layers', hasDemo: true },
+    ],
+  },
+  {
+    group: 'PROMO, DISKON & KUPON',
+    items: [
+      { id: 'discounts', label: 'Diskon Global & Item Sale', icon: 'tag' },
+      { id: 'coupons', label: 'Generate Kupon Diskon', icon: 'zap' },
+      { id: 'promos', label: 'Promo Notifikasi Lonceng', icon: 'bell' },
+    ],
+  },
+  {
+    group: 'PEMBAYARAN & TRANSAKSI',
+    items: [
+      { id: 'midtrans', label: 'Payment Gateway Midtrans', icon: 'creditCard' },
     ],
   },
   {
@@ -98,6 +127,8 @@ export default function AdminPage() {
     customPrices,
     priceRequests,
     staffAccounts,
+    discountConfig,
+    coupons,
     updateCmsSection,
     resetCmsToDefault,
     confirmCustomSizePrice,
@@ -146,6 +177,16 @@ export default function AdminPage() {
     }
   }, [isAdmin])
 
+  const refreshRecentOrders = async () => {
+    try {
+      setLoadingOrders(true)
+      const rows = await listAllOrders()
+      if (Array.isArray(rows)) setRecentOrders(rows)
+    } catch { /* ignore */ } finally {
+      setLoadingOrders(false)
+    }
+  }
+
   // Fetch orders for Dashboard Overview KPIs
   useEffect(() => {
     if (!isAdmin) return
@@ -179,6 +220,8 @@ export default function AdminPage() {
     confirm_custom_price: true,
     download_files: true,
     manage_catalog: false,
+    manage_discounts: false,
+    handle_support: true,
     delete_orders: false,
   })
 
@@ -280,8 +323,9 @@ export default function AdminPage() {
       turnarounds,
       siteText: textDraft,
       customPrices,
+      discountConfig,
     }
-  }, [sizes, sizeCategories, materials, grommets, turnarounds, textDraft, customPrices, activeNav, showAddSizeForm, newSize, showAddMaterialForm, newMat])
+  }, [sizes, sizeCategories, materials, grommets, turnarounds, textDraft, customPrices, discountConfig, activeNav, showAddSizeForm, newSize, showAddMaterialForm, newMat])
 
   // Strict Admin Guard
   if (!isAdmin) {
@@ -296,13 +340,13 @@ export default function AdminPage() {
             </p>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 12, flexWrap: 'wrap' }}>
               {isStaff && (
-                <button type="button" className="btn btn-primary" onClick={() => navigate('/staff')}>
+                <Link to="/staff" className="btn btn-primary">
                   <Icon name="shieldCheck" size="sm" /> Buka Panel Staff Produksi
-                </button>
+                </Link>
               )}
-              <button type="button" className="btn btn-secondary" onClick={() => navigate('/')}>
+              <Link to="/?view=site" className="btn btn-secondary">
                 <Icon name="arrowLeft" size="sm" /> Kembali ke Beranda
-              </button>
+              </Link>
             </div>
           </div>
         </div>
@@ -684,7 +728,11 @@ export default function AdminPage() {
                     ? pendingPriceRequests.length
                     : item.id === 'staff'
                       ? staffAccounts.length
-                      : null
+                      : item.id === 'coupons'
+                        ? coupons.length
+                        : item.id === 'discounts' && discountConfig?.globalSale?.enabled
+                          ? 'ON'
+                          : null
                 return (
                   <button
                     key={item.id}
@@ -707,14 +755,26 @@ export default function AdminPage() {
 
           <div className="admin-nav-group">
             <div className="admin-nav-group-label">NAVIGASI CEPAT</div>
-            <button type="button" className="admin-sidebar-link" onClick={() => browseSite('/staff')}>
+            <Link
+              to="/staff?view=site"
+              className="admin-sidebar-link"
+              onClick={() => {
+                try { sessionStorage.setItem('cetakbanner:admin_viewing_site', '1') } catch { /* ignore */ }
+              }}
+            >
               <Icon name="printer" size="sm" />
               <span className="link-label">Panel Staff Produksi</span>
-            </button>
-            <button type="button" className="admin-sidebar-link" onClick={() => browseSite('/')}>
+            </Link>
+            <Link
+              to="/?view=site"
+              className="admin-sidebar-link"
+              onClick={() => {
+                try { sessionStorage.setItem('cetakbanner:admin_viewing_site', '1') } catch { /* ignore */ }
+              }}
+            >
               <Icon name="externalLink" size="sm" />
               <span className="link-label">Buka Situs Pelanggan</span>
-            </button>
+            </Link>
           </div>
         </nav>
 
@@ -791,9 +851,15 @@ export default function AdminPage() {
               </button>
             )}
 
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => browseSite('/')}>
+            <Link
+              to="/?view=site"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                try { sessionStorage.setItem('cetakbanner:admin_viewing_site', '1') } catch { /* ignore */ }
+              }}
+            >
               <Icon name="externalLink" size="sm" /> Situs Live
-            </button>
+            </Link>
           </div>
         </header>
 
@@ -895,9 +961,15 @@ export default function AdminPage() {
                         Total {recentOrders.length} pesanan • {activeOrdersCount} sedang berjalan • Omzet {formatIDR(totalRevenue)}
                       </p>
                     </div>
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => browseSite('/staff')}>
+                    <Link
+                      to="/staff?view=site"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        try { sessionStorage.setItem('cetakbanner:admin_viewing_site', '1') } catch { /* ignore */ }
+                      }}
+                    >
                       Kelola di Panel Staff
-                    </button>
+                    </Link>
                   </div>
 
                   {loadingOrders ? (
@@ -911,7 +983,14 @@ export default function AdminPage() {
                       {recentOrders.slice(0, 6).map(o => {
                         const meta = STATUS_META[o.status] || { label: o.status, color: 'badge-blue' }
                         return (
-                          <div key={o.id} className="admin-ov-order-row" onClick={() => browseSite('/staff')}>
+                          <Link
+                            key={o.id}
+                            to="/staff?view=site"
+                            className="admin-ov-order-row"
+                            onClick={() => {
+                              try { sessionStorage.setItem('cetakbanner:admin_viewing_site', '1') } catch { /* ignore */ }
+                            }}
+                          >
                             <div>
                               <strong>{o.order_code}</strong>
                               <span>
@@ -922,7 +1001,7 @@ export default function AdminPage() {
                               <span className={`badge badge-sm ${meta.color}`}>{meta.label}</span>
                               <strong>{formatIDR(o.total)}</strong>
                             </div>
-                          </div>
+                          </Link>
                         )
                       })}
                     </div>
@@ -2264,6 +2343,34 @@ export default function AdminPage() {
                 )}
               </div>
             </div>
+          )}
+
+          {/* -----------------------------------------------------------
+              VIEW 7: STOREWIDE PROMO SALE & NOTIFICATION BROADCASTER
+          ----------------------------------------------------------- */}
+          {activeNav === 'promos' && (
+            <AdminPromoCenter showToast={showToast} />
+          )}
+
+          {/* -----------------------------------------------------------
+              VIEW 8 & 9: GLOBAL / ITEM SALE & GENERATE COUPON STUDIO
+          ----------------------------------------------------------- */}
+          {activeNav === 'discounts' && (
+            <DiscountCouponStudio mode="discounts" showToast={showToast} />
+          )}
+          {activeNav === 'coupons' && (
+            <DiscountCouponStudio mode="coupons" showToast={showToast} />
+          )}
+
+          {/* -----------------------------------------------------------
+              VIEW 10: MIDTRANS CORE API — SANDBOX / PRODUCTION SWITCHER
+          ----------------------------------------------------------- */}
+          {activeNav === 'midtrans' && (
+            <AdminMidtransPanel
+              orders={recentOrders}
+              onRefreshOrders={refreshRecentOrders}
+              showToast={showToast}
+            />
           )}
         </main>
       </div>

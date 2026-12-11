@@ -32,8 +32,22 @@ function safeFileName(name = 'desain') {
  * Upload the design and create the order.
  * Prices are recalculated by the database, so the values sent here are informational only.
  */
-export async function createOrder({ order, profile, user }) {
-  const size = SIZES[order.selectedSize ?? 1] || SIZES[1]
+export async function createOrder({
+  order,
+  profile,
+  user,
+  sizes: liveSizes,
+  materials: liveMaterials,
+  grommets: liveGrommets,
+  turnarounds: liveTurnarounds,
+  priceSnapshot,
+}) {
+  const sizeList = liveSizes?.length ? liveSizes : SIZES
+  const matList = liveMaterials?.length ? liveMaterials : MATERIALS
+  const grommetList = liveGrommets?.length ? liveGrommets : GROMMETS
+  const turnList = liveTurnarounds?.length ? liveTurnarounds : TURNAROUNDS
+
+  const size = sizeList[order.selectedSize ?? 1] || sizeList[1]
   if (!order.uploadedFileUrl || !order.uploadedFile) throw new Error('Upload desain terlebih dahulu.')
 
   const widthCm = size.isCustom ? Number(order.customWidth) || 100 : size.w
@@ -65,34 +79,48 @@ export async function createOrder({ order, profile, user }) {
     .upload(path, blob, { contentType: mime || blob.type, upsert: false })
   if (uploadError) throw new Error(friendlyError(uploadError))
 
-  // 3. Create the order row
-  const customConfirmedPrice = size.isCustom ? getCustomPrice(widthCm, heightCm) : null
-  if (size.isCustom && !customConfirmedPrice) {
+  // 3. Create the order row (prefer live priceSnapshot from Checkout/CMS so prices always match)
+  const customConfirmedPrice = size.isCustom
+    ? (priceSnapshot?.isPriceConfirmed ? priceSnapshot.basePrice : getCustomPrice(widthCm, heightCm))
+    : null
+  if (size.isCustom && (customConfirmedPrice === null || customConfirmedPrice === undefined)) {
     await supabase.storage.from(DESIGN_BUCKET).remove([path])
     throw new Error(`Harga untuk ukuran custom ${widthCm} × ${heightCm} cm belum dikonfirmasi oleh Staff. Silakan klik tombol Cek Harga terlebih dahulu.`)
   }
-  const basePrice = size.isCustom ? customConfirmedPrice : (Number(size.price) || 150000)
-  const matExtra = Number((MATERIALS[order.selectedMaterial] || MATERIALS[0])?.extra) || 0
-  const grommetExtra = Number((GROMMETS[order.selectedGrommet] || GROMMETS[0])?.extra) || 0
-  const turnObj = TURNAROUNDS[order.selectedTurnaround] || TURNAROUNDS[0]
-  const turnFee = Number(turnObj?.fee) || 0
+  const basePrice = size.isCustom ? Number(customConfirmedPrice) : (Number(size.price) || 150000)
+  const matObj = matList[order.selectedMaterial] || matList[0]
+  const grommetObj = grommetList[order.selectedGrommet] || grommetList[0]
+  const turnObj = turnList[order.selectedTurnaround] || turnList[0]
+
+  const matExtra = Number(matObj?.extra) || 0
+  const grommetExtra = Number(grommetObj?.extra) || 0
+  const turnFee = priceSnapshot?.turnExtra ?? (Number(turnObj?.fee) || 0)
   const qty = Math.max(1, Number(order.quantity) || 1)
-  const unitPrice = basePrice + matExtra + grommetExtra
-  const subtotal = unitPrice * qty
+  const rawUnitPrice = priceSnapshot?.rawUnitPrice > 0 ? Number(priceSnapshot.rawUnitPrice) : (basePrice + matExtra + grommetExtra)
+  const rawSubtotal = rawUnitPrice * qty
+
+  const saleDiscount = Math.max(0, Math.round(Number(priceSnapshot?.saleDiscountTotal) || 0))
+  const couponDiscount = Math.max(0, Math.round(Number(priceSnapshot?.couponDiscount) || 0))
+  const discountAmount = Math.min(rawSubtotal, saleDiscount + couponDiscount)
+  const subtotal = Math.max(0, rawSubtotal - discountAmount)
   const tax = Math.round(subtotal * 0.11)
   const total = subtotal + turnFee + tax
 
-  const row = {
+  const discountNotes = []
+  if (saleDiscount > 0) discountNotes.push(`Sale ${priceSnapshot?.saleLabel || 'Promo'}: -Rp ${saleDiscount.toLocaleString('id-ID')}`)
+  if (couponDiscount > 0 && priceSnapshot?.couponCode) discountNotes.push(`Kupon ${priceSnapshot.couponCode}: -Rp ${couponDiscount.toLocaleString('id-ID')}`)
+
+  const baseRow = {
     user_id: user.id,
     size_name: size.isCustom ? 'Ukuran Custom' : size.name,
     width_cm: widthCm,
     height_cm: heightCm,
     is_custom: !!size.isCustom,
-    material: (MATERIALS[order.selectedMaterial] || MATERIALS[0]).name,
-    grommet: (GROMMETS[order.selectedGrommet] || GROMMETS[0]).name,
+    material: matObj.name,
+    grommet: grommetObj.name,
     turnaround: turnObj.key,
     quantity: qty,
-    unit_price: unitPrice,
+    unit_price: rawUnitPrice,
     subtotal,
     turnaround_fee: turnFee,
     tax,
@@ -105,21 +133,125 @@ export async function createOrder({ order, profile, user }) {
     contact: { ...profile, email: user.email },
   }
 
-  const { data, error } = await supabase.from('orders').insert(row).select().single()
-  if (error) {
+  const extendedRow = {
+    ...baseRow,
+    sale_label: saleDiscount > 0 ? (priceSnapshot?.saleLabel || 'Promo Sale') : null,
+    sale_discount: saleDiscount,
+    coupon_code: couponDiscount > 0 ? (priceSnapshot?.couponCode || null) : null,
+    coupon_discount: couponDiscount,
+    discount_amount: discountAmount,
+  }
+
+  let insertRes = await supabase.from('orders').insert(extendedRow).select().single()
+  if (insertRes.error) {
+    const errMsg = insertRes.error.message || ''
+    const missingDiscountCol = insertRes.error.code === '42703' || insertRes.error.code === 'PGRST204' || /column|schema cache/i.test(errMsg)
+    if (missingDiscountCol) {
+      // Fallback safely when discounts_and_coupons_setup.sql hasn't been executed yet
+      const fallbackUnit = discountAmount > 0 ? Math.max(1, Math.round(subtotal / qty)) : rawUnitPrice
+      const fallbackSub = fallbackUnit * qty
+      const fallbackTax = Math.round(fallbackSub * 0.11)
+      const fallbackRow = {
+        ...baseRow,
+        unit_price: fallbackUnit,
+        subtotal: fallbackSub,
+        tax: fallbackTax,
+        total: fallbackSub + turnFee + fallbackTax,
+        production_notes: discountNotes.length > 0
+          ? [baseRow.production_notes, `[${discountNotes.join(' | ')}]`].filter(Boolean).join('\n')
+          : baseRow.production_notes,
+      }
+      insertRes = await supabase.from('orders').insert(fallbackRow).select().single()
+    }
+  }
+
+  if (insertRes.error) {
     // Don't leave an orphaned file behind if the order couldn't be saved
     await supabase.storage.from(DESIGN_BUCKET).remove([path])
-    throw new Error(friendlyError(error))
+    throw new Error(friendlyError(insertRes.error))
   }
-  return data
+  return insertRes.data
 }
 
-export async function listMyOrders(userId) {
+// Fast in-memory signed URL cache (30 min TTL) + per-user sessionStorage order cache
+const THUMB_URL_CACHE = new Map()
+const THUMB_TTL_MS = 30 * 60 * 1000
+const MY_ORDERS_CACHE_PREFIX = 'cetakbanner:my_orders_cache_v1:'
+
+function attachCachedThumbs(rows) {
+  const now = Date.now()
+  return rows.map(r => {
+    if (!r.design_path) return { ...r, thumbnail_url: null }
+    const hit = THUMB_URL_CACHE.get(r.design_path)
+    if (hit && hit.expiresAt > now) {
+      return { ...r, thumbnail_url: hit.url }
+    }
+    return { ...r, thumbnail_url: r.thumbnail_url || null }
+  })
+}
+
+export function getCachedMyOrders(userId) {
+  if (!userId || typeof window === 'undefined') return null
+  try {
+    const raw = sessionStorage.getItem(MY_ORDERS_CACHE_PREFIX + userId)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return null
+    return attachCachedThumbs(parsed)
+  } catch {
+    return null
+  }
+}
+
+function saveCachedMyOrders(userId, rows) {
+  if (!userId || typeof window === 'undefined') return
+  try {
+    // Strip transient thumbnail_url before persisting; in-memory THUMB_URL_CACHE holds fresh signed URLs
+    const compact = (rows || []).map(({ thumbnail_url, ...rest }) => rest) // eslint-disable-line no-unused-vars
+    sessionStorage.setItem(MY_ORDERS_CACHE_PREFIX + userId, JSON.stringify(compact))
+  } catch { /* ignore quota errors */ }
+}
+
+async function signOrderThumbnails(rows) {
+  const now = Date.now()
+  const needSign = rows
+    .filter(r => {
+      if (!r.design_path) return false
+      if (r.design_mime && !r.design_mime.startsWith('image/')) return false
+      const hit = THUMB_URL_CACHE.get(r.design_path)
+      return !(hit && hit.expiresAt > now)
+    })
+    .map(r => r.design_path)
+
+  if (needSign.length === 0) return null
+
+  try {
+    const { data: signed } = await supabase.storage.from(DESIGN_BUCKET).createSignedUrls(needSign, 3600)
+    const urlMap = {}
+    const expiresAt = Date.now() + THUMB_TTL_MS
+    for (const s of signed || []) {
+      if (s.signedUrl) {
+        urlMap[s.path] = s.signedUrl
+        THUMB_URL_CACHE.set(s.path, { url: s.signedUrl, expiresAt })
+      }
+    }
+    return urlMap
+  } catch {
+    return null
+  }
+}
+
+const MY_ORDERS_SELECT =
+  '*, order_events(id, status, note, created_at)'
+
+export async function listMyOrders(userId, options = {}) {
+  const { onThumbnailsReady } = options
   const { data, error } = await supabase
     .from('orders')
-    .select('*, order_events(id, status, note, created_at)')
+    .select(MY_ORDERS_SELECT)
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
+
   if (error) throw new Error(friendlyError(error))
 
   const rows = data || []
@@ -127,24 +259,22 @@ export async function listMyOrders(userId) {
     row.order_events?.sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
   }
 
-  // Sign image thumbnails in a single batch so Pesanan Saya shows real design previews
-  const thumbPaths = rows
-    .filter(r => r.design_path && (!r.design_mime || r.design_mime.startsWith('image/')))
-    .map(r => r.design_path)
+  saveCachedMyOrders(userId, rows)
+  const immediate = attachCachedThumbs(rows)
 
-  const urlMap = {}
-  if (thumbPaths.length > 0) {
-    try {
-      const { data: signed } = await supabase.storage.from(DESIGN_BUCKET).createSignedUrls(thumbPaths, 3600)
-      for (const s of signed || []) {
-        if (s.signedUrl) urlMap[s.path] = s.signedUrl
-      }
-    } catch { /* ignore thumbnail signing errors */ }
+  // If caller passed progressive callback, return DB rows immediately without blocking on Storage signing!
+  if (typeof onThumbnailsReady === 'function') {
+    signOrderThumbnails(rows).then(urlMap => {
+      if (urlMap && Object.keys(urlMap).length > 0) onThumbnailsReady(urlMap)
+    })
+    return immediate
   }
 
-  return rows.map(r => ({
+  const urlMap = await signOrderThumbnails(rows)
+  if (!urlMap) return immediate
+  return immediate.map(r => ({
     ...r,
-    thumbnail_url: urlMap[r.design_path] || null,
+    thumbnail_url: r.thumbnail_url || urlMap[r.design_path] || null,
   }))
 }
 

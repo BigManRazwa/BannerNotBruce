@@ -1,11 +1,11 @@
 import { useState, useRef, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import Icon from '../components/Icons'
 import { useOrder, formatIDR } from '../context/OrderContext'
 import { useAuth } from '../context/AuthContext'
 
 export default function OrderPage() {
-  const navigate = useNavigate()
+  const location = useLocation()
   const { user, profile } = useAuth()
   const {
     order,
@@ -17,19 +17,46 @@ export default function OrderPage() {
     turnarounds,
     siteText,
     priceRequests,
+    discountConfig,
     requestCustomSizePrice,
   } = useOrder()
   const fileInputRef = useRef(null)
+  const lastAppliedSearchRef = useRef('')
   const [dragOver, setDragOver] = useState(false)
   const [priceRequestSent, setPriceRequestSent] = useState(false)
 
   const customSizeIdx = sizes.findIndex(s => s.isCustom)
 
+  // Support middle-clicked / deep-linked URL query params (?size=...&w=...&h=...)
   useEffect(() => {
-    if (order.selectedSize === null && customSizeIdx >= 0) {
+    if (!location.search) return
+    if (lastAppliedSearchRef.current === location.search) return
+    const params = new URLSearchParams(location.search)
+    if (!params.has('size')) return
+    const sParam = params.get('size')
+    const patch = {}
+    if (sParam === 'custom' && customSizeIdx >= 0) {
+      patch.selectedSize = customSizeIdx
+    } else {
+      const idxById = sizes.findIndex(s => String(s.id) === sParam)
+      if (idxById >= 0) patch.selectedSize = idxById
+      else if (/^\d+$/.test(sParam) && sizes[Number(sParam)]) patch.selectedSize = Number(sParam)
+    }
+    const wParam = parseInt(params.get('w'), 10)
+    const hParam = parseInt(params.get('h'), 10)
+    if (!isNaN(wParam) && wParam >= 20) patch.customWidth = Math.min(600, wParam)
+    if (!isNaN(hParam) && hParam >= 20) patch.customHeight = Math.min(600, hParam)
+    if (Object.keys(patch).length > 0) {
+      updateOrder(patch)
+    }
+    lastAppliedSearchRef.current = location.search
+  }, [location.search, sizes, customSizeIdx, updateOrder])
+
+  useEffect(() => {
+    if (order.selectedSize === null && customSizeIdx >= 0 && !new URLSearchParams(location.search).has('size')) {
       updateOrder({ selectedSize: customSizeIdx })
     }
-  }, [order.selectedSize, customSizeIdx, updateOrder])
+  }, [order.selectedSize, customSizeIdx, updateOrder, location.search])
 
   const price = getPrice()
   const size = order.selectedSize !== null
@@ -260,17 +287,30 @@ export default function OrderPage() {
                 <span className="badge badge-green badge-sm"><Icon name="check" size="sm" /> ISO 9001 Teruji</span>
               </div>
               <div className="material-options">
-                {materials.map((mat, i) => (
-                  <div
-                    key={mat.id || i}
-                    className={`material-option ${order.selectedMaterial === i ? 'selected' : ''}`}
-                    onClick={() => updateOrder({ selectedMaterial: i })}
-                  >
-                    <h5>{mat.name}</h5>
-                    <p className="mat-price">{mat.extra > 0 ? `+${formatIDR(mat.extra)}` : 'Termasuk'}</p>
-                    <p>{mat.desc}</p>
-                  </div>
-                ))}
+                {materials.map((mat, i) => {
+                  const matSale = (discountConfig?.itemSales || []).find(r => (
+                    r.enabled && r.targetType === 'material' && Array.isArray(r.targetIds) &&
+                    (r.targetIds.includes(String(mat.id)) || r.targetIds.includes(String(mat.name)))
+                  ))
+                  return (
+                    <div
+                      key={mat.id || i}
+                      className={`material-option ${order.selectedMaterial === i ? 'selected' : ''}`}
+                      onClick={() => updateOrder({ selectedMaterial: i })}
+                    >
+                      <h5>
+                        {mat.name}
+                        {matSale && (
+                          <span className="badge badge-sm badge-green" style={{ marginLeft: 6 }}>
+                            SALE {matSale.discountType === 'percent' ? `-${matSale.discountValue}%` : `-${formatIDR(matSale.discountValue)}`}
+                          </span>
+                        )}
+                      </h5>
+                      <p className="mat-price">{mat.extra > 0 ? `+${formatIDR(mat.extra)}` : 'Termasuk'}</p>
+                      <p>{mat.desc}</p>
+                    </div>
+                  )
+                })}
               </div>
             </div>
 
@@ -334,7 +374,7 @@ export default function OrderPage() {
                   <div className="preview-btn-row">
                     <Icon name="eye" size="lg" />
                     <p>Periksa zona potong, garis bleed, dan kalibrasi warna pada canvas interaktif.</p>
-                    <button className="btn btn-primary btn-sm" onClick={() => navigate('/preview')}>Preview Desain Saya</button>
+                    <Link to="/preview" className="btn btn-primary btn-sm">Preview Desain Saya</Link>
                   </div>
                 </>
               )}
@@ -426,16 +466,34 @@ export default function OrderPage() {
                       {price.grommetExtra > 0 ? formatIDR(price.grommetExtra) : 'Gratis'}
                     </span>
                   </div>
+                  <div className="summary-line qty">
+                    <span className="label">Jumlah</span>
+                    <span className="value">× {order.quantity}</span>
+                  </div>
+                  {price.saleDiscountTotal > 0 && (
+                    <div className="summary-line">
+                      <span className="label" style={{ color: '#6ee7b7' }}>Sale ({price.saleLabel || 'Promo'})</span>
+                      <span className="value" style={{ color: '#6ee7b7', fontWeight: 700 }}>−{formatIDR(price.saleDiscountTotal)}</span>
+                    </div>
+                  )}
+                  {price.couponDiscount > 0 && (
+                    <div className="summary-line">
+                      <span className="label" style={{ color: '#6ee7b7' }}>Kupon ({price.couponCode})</span>
+                      <span className="value" style={{ color: '#6ee7b7', fontWeight: 700 }}>−{formatIDR(price.couponDiscount)}</span>
+                    </div>
+                  )}
                   <div className="summary-line">
                     <span className="label">Percepatan Produksi</span>
                     <span className={`value ${price.turnExtra === 0 ? 'free' : ''}`}>
                       {price.turnExtra > 0 ? formatIDR(price.turnExtra) : 'Gratis'}
                     </span>
                   </div>
-                  <div className="summary-line qty">
-                    <span className="label">Jumlah</span>
-                    <span className="value">× {order.quantity}</span>
-                  </div>
+                  {price.isPriceConfirmed && (
+                    <div className="summary-line">
+                      <span className="label">Pajak (PPN 11%)</span>
+                      <span className="value">{formatIDR(price.tax)}</span>
+                    </div>
+                  )}
                 </div>
 
                 <hr className="summary-divider" />
@@ -447,13 +505,13 @@ export default function OrderPage() {
                 </div>
               </div>
               <div className="summary-actions">
-                <button className="btn btn-primary btn-lg" onClick={() => navigate('/preview')}>
+                <Link to="/preview" className="btn btn-primary btn-lg">
                   <Icon name="eye" /> Preview Desain
-                </button>
+                </Link>
                 {price.isPriceConfirmed ? (
-                  <button className="btn btn-green btn-lg" onClick={() => navigate('/checkout')}>
+                  <Link to="/checkout" className="btn btn-green btn-lg">
                     Lanjut ke Konfirmasi <Icon name="arrowRight" />
-                  </button>
+                  </Link>
                 ) : (
                   <button className="btn btn-outline btn-lg" onClick={handleCheckCustomPrice}>
                     <Icon name="zap" /> {pendingReq ? 'Menunggu Konfirmasi Harga Staff...' : `Cek Harga (${bannerW}×${bannerH} cm)`}

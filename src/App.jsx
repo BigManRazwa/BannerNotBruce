@@ -1,6 +1,5 @@
-import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom'
 import Navbar from './components/Navbar'
-import Stepper from './components/Stepper'
 import GradualBlur from './components/GradualBlur'
 import RequireAuth from './components/RequireAuth'
 import HomePage from './pages/HomePage'
@@ -11,11 +10,14 @@ import LoginPage from './pages/LoginPage'
 import ProfilePage from './pages/ProfilePage'
 import OrdersPage from './pages/OrdersPage'
 import OrderStatusPage from './pages/OrderStatusPage'
+import TransactionsPage from './pages/TransactionsPage'
+import SupportPage from './pages/SupportPage'
 import AdminPage from './pages/AdminPage'
 import StaffPage from './pages/StaffPage'
 import Icon from './components/Icons'
 import { useAuth } from './context/AuthContext'
 import { useOrder } from './context/OrderContext'
+import { useNotifications } from './context/NotificationContext'
 import { consumeReturnTo } from './lib/returnTo'
 import { useEffect } from 'react'
 
@@ -26,15 +28,14 @@ function ScrollToTop() {
 }
 
 // Routes a signed-in user with an unfinished profile is still allowed to see
-const PROFILE_EXEMPT = ['/profil', '/login', '/signup', '/admin', '/staff']
-// Order-flow routes that show the step indicator
-const STEPPER_ROUTES = ['/order', '/preview', '/checkout']
+const PROFILE_EXEMPT = ['/profil', '/login', '/signup', '/admin', '/staff', '/bantuan', '/cs']
 
 export default function App() {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const navigate = useNavigate()
   const { user, loading, isProfileComplete, isAdmin, isStaff } = useAuth()
   const { priceRequests } = useOrder()
+  const { liveToast, dismissLiveToast, markAsRead } = useNotifications()
   const isAuthPage = pathname === '/login' || pathname === '/signup'
   const isAdminDashboard = pathname === '/admin'
   const isStaffDashboard = pathname === '/staff'
@@ -43,6 +44,23 @@ export default function App() {
   let isAdminViewingSite = false
   let isStaffViewingSite = false
   try {
+    const viewParam = new URLSearchParams(search).get('view') === 'site'
+    let openedFromStorefront = false
+    if (typeof document !== 'undefined' && document.referrer) {
+      try {
+        const refUrl = new URL(document.referrer)
+        if (refUrl.origin === window.location.origin) {
+          const refPath = refUrl.pathname
+          if (refPath !== '/admin' && refPath !== '/staff' && refPath !== '/login' && refPath !== '/signup') {
+            openedFromStorefront = true
+          }
+        }
+      } catch { /* ignore */ }
+    }
+    if (viewParam || openedFromStorefront) {
+      sessionStorage.setItem('cetakbanner:admin_viewing_site', '1')
+      sessionStorage.setItem('cetakbanner:staff_viewing_site', '1')
+    }
     isAdminViewingSite = sessionStorage.getItem('cetakbanner:admin_viewing_site') === '1'
     isStaffViewingSite = sessionStorage.getItem('cetakbanner:staff_viewing_site') === '1'
   } catch { /* ignore */ }
@@ -77,7 +95,6 @@ export default function App() {
     <>
       <ScrollToTop />
       {!hideChrome && <Navbar />}
-      {STEPPER_ROUTES.includes(pathname) && <Stepper />}
 
       {shouldRedirectAdmin ? (
         <Navigate to="/admin" replace />
@@ -96,6 +113,9 @@ export default function App() {
           <Route path="/checkout" element={<RequireAuth><CheckoutPage /></RequireAuth>} />
           <Route path="/pesanan" element={<RequireAuth><OrdersPage /></RequireAuth>} />
           <Route path="/pesanan/:code" element={<RequireAuth><OrderStatusPage /></RequireAuth>} />
+          <Route path="/transaksi" element={<RequireAuth><TransactionsPage /></RequireAuth>} />
+          <Route path="/bantuan" element={<SupportPage />} />
+          <Route path="/cs" element={<Navigate to="/bantuan" replace />} />
           <Route path="/admin" element={<RequireAuth requireProfile={false}><AdminPage /></RequireAuth>} />
           <Route path="/staff" element={<RequireAuth requireProfile={false}><StaffPage /></RequireAuth>} />
           <Route path="*" element={<Navigate to="/" replace />} />
@@ -135,19 +155,55 @@ export default function App() {
           />
         </>
       )}
+      {/* Live Cross-Device Notification Toast */}
+      {liveToast && !hideChrome && (() => {
+        const rawLink = liveToast.link
+        const toastTo = rawLink === '#cs:new'
+          ? '/bantuan?new=1'
+          : rawLink?.startsWith('#cs:')
+            ? `/bantuan?ticket=${encodeURIComponent(rawLink.slice(4))}`
+            : (rawLink || '/pesanan')
+        return (
+          <Link
+            to={toastTo}
+            className={`live-notif-toast type-${liveToast.type || 'system'}`}
+            role="status"
+            onClick={() => {
+              markAsRead(liveToast.id)
+              dismissLiveToast()
+            }}
+          >
+            <div className="live-notif-toast-icon">
+              <Icon name={liveToast.type === 'sale_promo' ? 'tag' : liveToast.type === 'cs_reply' ? 'messageCircle' : 'bell'} size="sm" />
+            </div>
+            <div className="live-notif-toast-body">
+              <strong>{liveToast.title}</strong>
+              <span>{liveToast.message}</span>
+            </div>
+            <button
+              type="button"
+              className="live-notif-toast-close"
+              onClick={e => { e.preventDefault(); e.stopPropagation(); dismissLiveToast() }}
+              aria-label="Tutup notifikasi"
+            >
+              <Icon name="x" size="sm" />
+            </button>
+          </Link>
+        )
+      })()}
+
       {/* Chrome-style bottom-right floating bubbles — Admin sees Admin + Staff bubbles; Staff sees Staff bubble */}
       {(isAdmin || isStaff) && !hideChrome && (
         <div className="floating-role-bubbles">
           {isStaff && (
-            <button
+            <Link
               id="staff-floating-bubble"
-              type="button"
+              to="/staff?view=site"
               className="admin-floating-bubble staff-bubble"
               onClick={() => {
                 try {
                   sessionStorage.removeItem('cetakbanner:staff_viewing_site')
                 } catch { /* ignore */ }
-                navigate('/staff')
               }}
               aria-label="Buka Panel Staff"
               title="Buka Panel Staff"
@@ -157,24 +213,23 @@ export default function App() {
                 <span className="bubble-notif-dot">{pendingCustomCount}</span>
               )}
               <span className="admin-bubble-tooltip">Panel Staff</span>
-            </button>
+            </Link>
           )}
 
           {isAdmin && (
-            <button
+            <Link
               id="admin-floating-bubble"
-              type="button"
+              to="/admin"
               className="admin-floating-bubble"
               onClick={() => {
                 try { sessionStorage.removeItem('cetakbanner:admin_viewing_site') } catch { /* ignore */ }
-                navigate('/admin')
               }}
               aria-label="Buka Dashboard Admin"
               title="Buka Dashboard Admin"
             >
               <Icon name="shield" size="md" />
               <span className="admin-bubble-tooltip">Dashboard Admin</span>
-            </button>
+            </Link>
           )}
         </div>
       )}

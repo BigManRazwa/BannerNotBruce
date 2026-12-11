@@ -22,7 +22,8 @@ export default function LoginPage() {
 
   // Remember the page the user was trying to open (kept across the Google redirect too)
   useEffect(() => {
-    if (location.state?.from) setReturnTo(location.state.from)
+    const fromParam = new URLSearchParams(location.search).get('from') || location.state?.from
+    if (fromParam) setReturnTo(fromParam)
     else if (!user) clearReturnTo()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -112,10 +113,10 @@ export default function LoginPage() {
       <div className="login-overlay" />
 
       {/* Back to home — navbar is hidden on this page */}
-      <button id="login-back-btn" type="button" className="login-back" onClick={() => navigate('/')}>
+      <Link id="login-back-btn" to="/" className="login-back">
         <Icon name="arrowLeft" size="sm" />
         Kembali
-      </button>
+      </Link>
 
       {/* Login form card — centered */}
       <div className="login-container">

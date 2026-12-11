@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import Icon from '../components/Icons'
-import { PageLoader } from '../components/RequireAuth'
 import { useAuth } from '../context/AuthContext'
 import { useOrder, formatIDR } from '../context/OrderContext'
 import {
   listMyOrders,
+  getCachedMyOrders,
   subscribeToMyOrders,
   confirmOrderReceived,
   downloadDesign,
@@ -18,6 +18,7 @@ import {
   turnaroundLabel,
   formatDateTime,
 } from '../lib/orderStatus'
+import { getPaymentStatusMeta, isOrderPaid } from '../lib/payments'
 
 const PROD_STATUSES = ['received', 'preflight', 'printing', 'finishing']
 const SHIP_STATUSES = ['ready', 'shipped', 'delivered']
@@ -57,6 +58,34 @@ function buildCustomerReceiptTxt(order) {
   ].filter(Boolean).join('\n')
 }
 
+function OrdersSkeletonList() {
+  return (
+    <div className="my-orders-skeleton-wrap">
+      <div className="my-orders-loading-pill">
+        <span className="login-spinner" style={{ width: 16, height: 16 }} />
+        <span><strong>Loading, please wait...</strong> Sedang mengambil riwayat &amp; status cetak pesanan Anda.</span>
+      </div>
+      {[1, 2, 3].map(n => (
+        <div key={n} className="my-order-card skeleton-card" aria-hidden="true">
+          <div className="skeleton-row-top">
+            <div className="skeleton-block w-32 h-5" />
+            <div className="skeleton-block w-24 h-4" />
+          </div>
+          <div className="skeleton-row-body">
+            <div className="skeleton-block thumb" />
+            <div className="skeleton-col">
+              <div className="skeleton-block w-60 h-5" />
+              <div className="skeleton-block w-45 h-4" />
+              <div className="skeleton-block w-full h-3" />
+            </div>
+            <div className="skeleton-block w-28 h-12" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function CustomerOrderCard({
   order,
   expanded,
@@ -66,12 +95,14 @@ function CustomerOrderCard({
   onReorder,
   reorderingId,
 }) {
-  const navigate = useNavigate()
   const meta = STATUS_META[order.status] || STATUS_META.received
+  const payMeta = getPaymentStatusMeta(order.payment_status)
+  const paid = isOrderPaid(order)
   const pct = progressPercent(order.status)
   const currentIdx = stageIndex(order.status)
   const isCancelled = order.status === 'cancelled'
   const isCompleted = order.status === 'completed'
+  const currentStageObj = ORDER_STAGES[Math.min(Math.max(currentIdx, 0), ORDER_STAGES.length - 1)]
   const contact = order.contact || {}
   const latestEvent = order.order_events?.[order.order_events.length - 1]
   const isDelivered = order.status === 'delivered'
@@ -90,15 +121,21 @@ function CustomerOrderCard({
   }
 
   return (
-    <div className={`my-order-card ${isDelivered ? 'awaiting-confirm' : ''}`}>
+    <div className={`my-order-card ${isDelivered ? 'awaiting-confirm' : ''} ${isCompleted ? 'is-completed' : ''}`}>
       {/* Card Header */}
       <div className="my-order-card-head">
         <div className="my-order-code-group">
           <strong className="my-order-code">#{order.order_code}</strong>
           <span className={`badge badge-sm ${meta.badge}`}>{meta.label}</span>
+          {!isCancelled && (
+            <span className={`badge badge-sm ${payMeta.badge}`}>{payMeta.label}</span>
+          )}
           {order.is_custom && <span className="badge badge-sm badge-purple">Custom</span>}
           {order.turnaround === 'same_day' && <span className="badge badge-sm badge-red">Same-Day</span>}
           {order.turnaround === 'express' && <span className="badge badge-sm badge-yellow">Express</span>}
+          {order.gdrive_synced_at && !order.design_path && (
+            <span className="badge badge-sm badge-green">Arsip Drive ✓</span>
+          )}
         </div>
         <div className="my-order-date">
           <Icon name="clock" size="sm" />
@@ -108,78 +145,76 @@ function CustomerOrderCard({
 
       {/* Main Content Row */}
       <div className="my-order-body">
-        {/* Thumbnail */}
+        {/* Framed Proof Thumbnail */}
         <div
-          className="my-order-thumb"
+          className={`my-order-thumb ${order.thumbnail_url ? 'clickable' : ''}`}
           onClick={() => order.thumbnail_url && window.open(order.thumbnail_url, '_blank', 'noopener,noreferrer')}
           title={
             order.thumbnail_url
               ? 'Klik untuk melihat gambar ukuran penuh'
               : order.gdrive_synced_at
-                ? 'Pesanan selesai — file telah diarsipkan di Google Drive workshop'
+                ? 'Pesanan selesai — desain diarsipkan dengan aman'
                 : (order.design_name || 'Desain')
           }
         >
           {order.thumbnail_url ? (
             <img src={order.thumbnail_url} alt={order.design_name || order.order_code} />
           ) : order.gdrive_synced_at ? (
-            <Icon name="cloud" size="lg" />
+            <div className="my-thumb-archive-fallback">
+              <Icon name="cloud" size="md" />
+              <span>Arsip Drive</span>
+            </div>
           ) : (
             <Icon name="image" size="lg" />
           )}
+          <span className="my-thumb-dim-chip">{order.width_cm}×{order.height_cm}</span>
         </div>
 
         {/* Specs & Live Progress */}
         <div className="my-order-info">
           <div className="my-order-title-line">
-            <h4>{order.width_cm} × {order.height_cm} cm Banner</h4>
-            <span>• {order.quantity} Pcs</span>
-            <span>• {order.material}</span>
+            <h4>Banner {order.width_cm} × {order.height_cm} cm</h4>
+            <span className="my-qty-pill">{order.quantity} Pcs</span>
           </div>
 
-          <div className="my-order-sub-line">
-            {order.grommet && <span><Icon name="check" size="sm" /> {order.grommet}</span>}
+          <div className="my-order-spec-line">
+            <span>{order.material}</span>
+            {order.grommet && <><span>·</span><span>{order.grommet}</span></>}
             {order.design_name && (
-              <span title={order.design_name}>
-                <Icon name="file" size="sm" /> {order.design_name}
-              </span>
-            )}
-            {order.gdrive_synced_at && !order.design_path && (
-              <span className="badge badge-sm badge-green">Arsip Drive ✓</span>
+              <>
+                <span>·</span>
+                <span className="my-order-file-text" title={order.design_name}>{order.design_name}</span>
+              </>
             )}
           </div>
 
-          {/* Mini 7-Step Visual Track */}
+          {/* Smooth Continuous Progress Track */}
           {!isCancelled && (
-            <div className="my-order-progress-wrap">
-              <div className="my-order-step-dots">
-                {ORDER_STAGES.map((st, idx) => {
-                  const done = isCompleted || idx < currentIdx
-                  const active = !isCompleted && idx === currentIdx
-                  return (
-                    <div
-                      key={st.key}
-                      className={`my-order-step-seg ${done ? 'done' : ''} ${active ? 'active' : ''}`}
-                      title={st.title}
-                    />
-                  )
-                })}
+            <div className="my-order-progress-panel">
+              <div className="my-order-progress-top">
+                <span className="my-stage-label">
+                  {isCompleted ? 'Pesanan Selesai Diterima' : `${currentStageObj?.title || meta.label}`}
+                </span>
+                <strong className="my-order-pct-label">{pct}%</strong>
               </div>
-              <span className="my-order-pct-label">{pct}%</span>
+              <div className="my-smooth-progress-track">
+                <div
+                  className={`my-smooth-progress-fill ${isCompleted ? 'done' : ''}`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
             </div>
           )}
 
           {latestEvent?.note && (
-            <div className="my-order-latest-note">
+            <div className="my-order-latest-note-clean">
               <Icon name="zap" size="sm" />
-              <span>
-                <strong>Update Terbaru:</strong> {latestEvent.note}
-              </span>
+              <span>{latestEvent.note}</span>
             </div>
           )}
         </div>
 
-        {/* Price & Action Column */}
+        {/* Price Column */}
         <div className="my-order-side">
           <div className="my-order-price-box">
             <span className="price-lbl">Total Pesanan</span>
@@ -191,7 +226,7 @@ function CustomerOrderCard({
         </div>
       </div>
 
-      {/* Expandable Full Breakdown (Price + Shipping Address + Notes) */}
+      {/* Expandable Full Breakdown */}
       {expanded && (
         <div className="my-order-expanded-box">
           <div className="my-order-exp-col">
@@ -214,7 +249,19 @@ function CustomerOrderCard({
           <div className="my-order-exp-col">
             <h5><Icon name="fileText" size="sm" /> Rincian Pembayaran</h5>
             <div className="exp-kv"><span>Harga Satuan:</span><strong>{formatIDR(order.unit_price || 0)}</strong></div>
-            <div className="exp-kv"><span>Subtotal ({order.quantity} Pcs):</span><strong>{formatIDR(order.subtotal || 0)}</strong></div>
+            <div className="exp-kv"><span>Subtotal ({order.quantity} Pcs):</span><strong>{formatIDR((Number(order.unit_price) || 0) * (Number(order.quantity) || 1))}</strong></div>
+            {Number(order.sale_discount) > 0 && (
+              <div className="exp-kv">
+                <span>Sale ({order.sale_label || 'Promo'}):</span>
+                <strong style={{ color: '#6ee7b7' }}>−{formatIDR(order.sale_discount)}</strong>
+              </div>
+            )}
+            {Number(order.coupon_discount) > 0 && (
+              <div className="exp-kv">
+                <span>Kupon ({order.coupon_code || 'PROMO'}):</span>
+                <strong style={{ color: '#6ee7b7' }}>−{formatIDR(order.coupon_discount)}</strong>
+              </div>
+            )}
             <div className="exp-kv">
               <span>Kecepatan ({turnaroundLabel(order.turnaround)}):</span>
               <strong>{order.turnaround_fee ? formatIDR(order.turnaround_fee) : 'Gratis'}</strong>
@@ -230,20 +277,27 @@ function CustomerOrderCard({
         <div className="my-order-footer-left">
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className={`my-quiet-btn ${expanded ? 'active' : ''}`}
             onClick={onToggleExpand}
           >
             <Icon name="chevronDown" size="sm" />
-            {expanded ? 'Sembunyikan Rincian' : 'Rincian Biaya & Alamat'}
+            {expanded ? 'Tutup Rincian' : 'Rincian Biaya'}
           </button>
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="my-quiet-btn"
             onClick={handleDownloadReceipt}
             title="Unduh bukti spesifikasi & biaya (.txt)"
           >
-            <Icon name="download" size="sm" /> Struk (.txt)
+            <Icon name="download" size="sm" /> Struk
           </button>
+          <Link
+            to={`/bantuan?new=1&order=${encodeURIComponent(order.order_code)}&category=order`}
+            className="my-quiet-btn"
+            title="Tanya Customer Service tentang pesanan ini"
+          >
+            <Icon name="messageCircle" size="sm" /> Tanya CS
+          </Link>
         </div>
 
         <div className="my-order-footer-right">
@@ -255,25 +309,24 @@ function CustomerOrderCard({
               onClick={() => onConfirmReceipt(order)}
             >
               <Icon name="checkCircle" size="sm" />
-              {confirmingId === order.id ? 'Mengonfirmasi...' : 'Konfirmasi Barang Diterima'}
+              {confirmingId === order.id ? 'Mengonfirmasi...' : 'Konfirmasi Diterima'}
             </button>
           )}
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="my-quiet-btn"
             disabled={reorderingId === order.id}
             onClick={() => onReorder(order)}
           >
             <Icon name="refreshCw" size="sm" />
             {reorderingId === order.id ? 'Menyiapkan...' : 'Pesan Ulang'}
           </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => navigate(`/pesanan/${order.order_code}`)}
-          >
-            Lacak Detail <Icon name="arrowRight" size="sm" />
-          </button>
+            <Link
+              to={`/pesanan/${order.order_code}`}
+              className="btn btn-primary btn-sm"
+            >
+              {!isCancelled && !paid ? 'Bayar / Detail' : 'Detail'} <Icon name="arrowRight" size="sm" />
+            </Link>
         </div>
       </div>
     </div>
@@ -293,12 +346,14 @@ export default function OrdersPage() {
     updateOrder,
   } = useOrder()
 
-  const [orders, setOrders] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [orders, setOrders] = useState(() => getCachedMyOrders(user?.id) || [])
+  const [loading, setLoading] = useState(() => !(getCachedMyOrders(user?.id)?.length))
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
   const [toastMsg, setToastMsg] = useState('')
 
   const [filterTab, setFilterTab] = useState('all') // 'all' | 'production' | 'shipping' | 'completed' | 'cancelled'
+  const [sortOrder, setSortOrder] = useState('newest') // 'newest' | 'oldest'
   const [search, setSearch] = useState('')
   const [expandedIds, setExpandedIds] = useState({})
   const [confirmingId, setConfirmingId] = useState(null)
@@ -309,25 +364,46 @@ export default function OrdersPage() {
     setTimeout(() => setToastMsg(''), 3500)
   }
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ silent = false } = {}) => {
     if (!user?.id) return
+    if (!silent) setRefreshing(true)
     try {
-      setOrders(await listMyOrders(user.id))
+      const fresh = await listMyOrders(user.id, {
+        onThumbnailsReady: (urlMap) => {
+          setOrders(prev => prev.map(row => (
+            row.design_path && urlMap[row.design_path]
+              ? { ...row, thumbnail_url: urlMap[row.design_path] }
+              : row
+          )))
+        },
+      })
+      setOrders(fresh)
       setError('')
     } catch (err) {
       setError(err.message)
     } finally {
       setLoading(false)
+      setRefreshing(false)
     }
   }, [user?.id])
 
-  useEffect(() => { load() }, [load])
   useEffect(() => {
     if (!user?.id) return
-    return subscribeToMyOrders(user.id, () => load())
+    const cached = getCachedMyOrders(user.id)
+    if (cached && cached.length > 0) {
+      setOrders(cached)
+      setLoading(false)
+      load({ silent: true })
+    } else {
+      load()
+    }
   }, [user?.id, load])
 
-  // User's custom size price requests
+  useEffect(() => {
+    if (!user?.id) return
+    return subscribeToMyOrders(user.id, () => load({ silent: true }))
+  }, [user?.id, load])
+
   const myPriceRequests = useMemo(() => {
     const emailLower = user?.email?.toLowerCase() || ''
     return (priceRequests || []).filter(r => {
@@ -357,7 +433,7 @@ export default function OrdersPage() {
 
   const q = search.trim().toLowerCase()
   const filteredOrders = useMemo(() => {
-    return orders.filter(o => {
+    const list = orders.filter(o => {
       if (filterTab === 'production' && !PROD_STATUSES.includes(o.status)) return false
       if (filterTab === 'shipping' && !SHIP_STATUSES.includes(o.status)) return false
       if (filterTab === 'completed' && o.status !== 'completed') return false
@@ -371,7 +447,12 @@ export default function OrdersPage() {
         `${o.width_cm} × ${o.height_cm}`.includes(q)
       )
     })
-  }, [orders, filterTab, q])
+    return [...list].sort((a, b) => {
+      const ta = new Date(a.created_at || 0).getTime()
+      const tb = new Date(b.created_at || 0).getTime()
+      return sortOrder === 'oldest' ? ta - tb : tb - ta
+    })
+  }, [orders, filterTab, q, sortOrder])
 
   const handleConfirmReceipt = async (order) => {
     if (confirmingId) return
@@ -442,90 +523,58 @@ export default function OrdersPage() {
       customHeight: req.h,
     })
     dismissPriceRequest(req.id)
-    navigate('/order')
   }
-
-  if (loading) return <PageLoader />
 
   return (
     <div className="page active">
       <div className="container my-orders-shell">
-        {/* Header */}
-        <div className="my-orders-header">
+        {/* Clean Open Editorial Header (no outer slab box, inline stats summary) */}
+        <div className="my-orders-open-header">
           <div>
-            <div className="breadcrumb">AKUN SAYA • PELACAKAN REAL-TIME</div>
+            <div className="user-hero-eyebrow">
+              <span className={`live-sync-dot ${refreshing ? 'syncing' : ''}`} />
+              {refreshing ? 'MEMPERBARUI DATA...' : 'AKUN SAYA • STATUS REAL-TIME'}
+            </div>
             <h2>Pesanan Saya</h2>
-            <p className="checkout-desc">
-              Pantau status cetak secara langsung, konfirmasi kedatangan paket, cek harga custom, dan pesan ulang desain Anda.
+            <p className="my-orders-inline-stats">
+              {loading ? (
+                'Memuat ringkasan pesanan...'
+              ) : (
+                <>
+                  <strong>{counts.all}</strong> Pesanan · Total <strong>{formatIDR(totalSpent)}</strong>
+                  {counts.production > 0 && <> · <strong>{counts.production}</strong> dalam produksi</>}
+                  {deliveredOrders.length > 0 && <> · <span style={{ color: '#fbbf24', fontWeight: 700 }}>{deliveredOrders.length} tiba di lokasi</span></>}
+                </>
+              )}
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-secondary" onClick={load}>
-              <Icon name="refreshCw" size="sm" /> Refresh
+          <div className="user-page-hero-actions">
+            <Link to="/transaksi" className="btn btn-secondary btn-sm">
+              <Icon name="creditCard" size="sm" /> Riwayat Transaksi
+            </Link>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => load()} disabled={refreshing}>
+              <Icon name="refreshCw" size="sm" /> {refreshing ? 'Memuat...' : 'Refresh'}
             </button>
-            <button type="button" className="btn btn-primary" onClick={() => navigate('/')}>
+            <Link to="/" className="btn btn-primary btn-sm">
               <Icon name="plus" size="sm" /> Pesanan Baru
-            </button>
+            </Link>
           </div>
         </div>
 
-        {/* Summary KPI Cards */}
-        <div className="my-orders-kpis">
-          <div className="my-kpi-card" onClick={() => setFilterTab('all')}>
-            <div className="my-kpi-icon purple"><Icon name="fileText" size="md" /></div>
-            <div>
-              <strong>{counts.all} Pesanan</strong>
-              <span>Total Belanja: {formatIDR(totalSpent)}</span>
-            </div>
-          </div>
-
-          <div className="my-kpi-card" onClick={() => setFilterTab('production')}>
-            <div className="my-kpi-icon blue"><Icon name="printer" size="md" /></div>
-            <div>
-              <strong>{counts.production + counts.shipping} Berjalan</strong>
-              <span>{counts.production} cetak • {counts.shipping} pengiriman</span>
-            </div>
-          </div>
-
-          <div
-            className={`my-kpi-card ${deliveredOrders.length > 0 ? 'highlight-amber' : ''}`}
-            onClick={() => setFilterTab('shipping')}
-          >
-            <div className={`my-kpi-icon ${deliveredOrders.length > 0 ? 'amber' : 'green'}`}>
-              <Icon name={deliveredOrders.length > 0 ? 'truck' : 'checkCircle'} size="md" />
-            </div>
-            <div>
-              <strong>{deliveredOrders.length > 0 ? `${deliveredOrders.length} Paket Tiba` : `${counts.completed} Selesai`}</strong>
-              <span>
-                {deliveredOrders.length > 0 ? 'Menunggu konfirmasi Anda' : 'Semua pesanan selesai diterima'}
-              </span>
-            </div>
-          </div>
-
-          <div className="my-kpi-card">
-            <div className="my-kpi-icon purple"><Icon name="zap" size="md" /></div>
-            <div>
-              <strong>{myPriceRequests.length} Cek Harga</strong>
-              <span>Permintaan ukuran custom Anda</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Toast Feedback */}
         {toastMsg && (
-          <div className="status-banner success" style={{ marginBottom: 18 }}>
+          <div className="status-banner success" style={{ marginBottom: 4 }}>
             <Icon name="checkCircle" />
             <div><strong>Berhasil!</strong><p>{toastMsg}</p></div>
           </div>
         )}
 
         {error && (
-          <div className="login-error" style={{ marginBottom: 18 }}>
+          <div className="login-error" style={{ marginBottom: 4 }}>
             <Icon name="x" size="sm" /><span>{error}</span>
           </div>
         )}
 
-        {/* Arrival Confirmation Alert if any order has arrived */}
+        {/* Arrival Confirmation Alert */}
         {deliveredOrders.length > 0 && (
           <div className="customer-arrival-confirm-card">
             <div className="arrival-confirm-header">
@@ -534,9 +583,7 @@ export default function OrdersPage() {
               </div>
               <div>
                 <h3>{deliveredOrders.length} Pesanan Telah Tiba di Lokasi Anda!</h3>
-                <p>
-                  Silakan periksa paket Anda dan klik konfirmasi penerimaan agar pesanan ditandai selesai.
-                </p>
+                <p>Periksa paket Anda dan klik konfirmasi penerimaan agar pesanan selesai.</p>
               </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -547,13 +594,12 @@ export default function OrdersPage() {
                     <span> • {dOrder.width_cm} × {dOrder.height_cm} cm ({dOrder.quantity} Pcs) • {dOrder.material}</span>
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <button
-                      type="button"
+                    <Link
+                      to={`/pesanan/${dOrder.order_code}`}
                       className="btn btn-secondary btn-sm"
-                      onClick={() => navigate(`/pesanan/${dOrder.order_code}`)}
                     >
-                      Lihat Detail
-                    </button>
+                      Detail
+                    </Link>
                     <button
                       type="button"
                       className="btn btn-green btn-sm"
@@ -570,13 +616,13 @@ export default function OrdersPage() {
           </div>
         )}
 
-        {/* Custom Size "Cek Harga" Requests Section */}
+        {/* Custom Size Requests */}
         {myPriceRequests.length > 0 && (
           <div className="my-custom-requests-panel">
             <div className="my-custom-req-head">
               <div>
-                <h3><Icon name="zap" size="sm" /> Status Permintaan &ldquo;Cek Harga&rdquo; Ukuran Custom</h3>
-                <p>Pantau penawaran harga ukuran custom Anda. Begitu disetujui Staff, klik Pesan untuk langsung memesan.</p>
+                <h3><Icon name="zap" size="sm" /> Penawaran Harga Ukuran Custom</h3>
+                <p>Begitu harga disetujui Staff, klik Pesan untuk melanjutkan checkout.</p>
               </div>
             </div>
             <div className="my-custom-req-grid">
@@ -595,7 +641,7 @@ export default function OrdersPage() {
                         <strong style={{ color: '#6ee7b7', fontSize: 16 }}>{formatIDR(req.confirmedPrice)}</strong>
                       ) : (
                         <span style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
-                          Sedang dihitung oleh tim Staff...
+                          Sedang dihitung tim Staff...
                         </span>
                       )}
                       <small style={{ color: 'var(--text-muted)', fontSize: 11 }}>
@@ -603,25 +649,14 @@ export default function OrdersPage() {
                       </small>
                     </div>
                     <div className="my-custom-req-actions">
-                      {isConfirmed ? (
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          style={{ flex: 1 }}
-                          onClick={() => handleOrderCustomPriceReq(req)}
-                        >
-                          Pesan Ukuran Ini <Icon name="arrowRight" size="sm" />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          style={{ flex: 1 }}
-                          onClick={() => handleOrderCustomPriceReq(req)}
-                        >
-                          Lihat di Halaman Order
-                        </button>
-                      )}
+                      <Link
+                        to={`/order?size=custom&w=${encodeURIComponent(req.w)}&h=${encodeURIComponent(req.h)}`}
+                        className={`btn ${isConfirmed ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                        style={{ flex: 1 }}
+                        onClick={() => handleOrderCustomPriceReq(req)}
+                      >
+                        {isConfirmed ? <>Pesan Sekarang <Icon name="arrowRight" size="sm" /></> : 'Buka di Halaman Order'}
+                      </Link>
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
@@ -638,32 +673,42 @@ export default function OrdersPage() {
           </div>
         )}
 
-        {/* Filter & Search Toolbar */}
-        {orders.length > 0 && (
-          <div className="my-orders-toolbar">
-            <div className="my-orders-filters">
+        {/* Single Clean Filter Underline Bar & Sort/Search */}
+        {!loading && orders.length > 0 && (
+          <div className="my-orders-clean-bar">
+            <div className="my-orders-underline-tabs">
               {[
-                { key: 'all', label: `Semua (${counts.all})` },
-                { key: 'production', label: `Produksi (${counts.production})` },
-                { key: 'shipping', label: `Dikirim & Tiba (${counts.shipping})` },
-                { key: 'completed', label: `Selesai (${counts.completed})` },
-                { key: 'cancelled', label: `Dibatalkan (${counts.cancelled})` },
+                { key: 'all', label: 'Semua', count: counts.all },
+                { key: 'production', label: 'Produksi', count: counts.production },
+                { key: 'shipping', label: 'Pengiriman', count: counts.shipping },
+                { key: 'completed', label: 'Selesai', count: counts.completed },
+                ...(counts.cancelled > 0 ? [{ key: 'cancelled', label: 'Batal', count: counts.cancelled }] : []),
               ].map(t => (
                 <button
                   key={t.key}
                   type="button"
-                  className={`filter-tab ${filterTab === t.key ? 'active' : ''}`}
+                  className={`my-underline-tab ${filterTab === t.key ? 'active' : ''}`}
                   onClick={() => setFilterTab(t.key)}
                 >
-                  {t.label}
+                  <span>{t.label}</span>
+                  <span className="tab-cnt">{t.count}</span>
                 </button>
               ))}
             </div>
-            <div className="my-orders-search">
+            <div className="my-orders-bar-right">
+              <select
+                className="form-input my-sort-select"
+                value={sortOrder}
+                onChange={e => setSortOrder(e.target.value)}
+                aria-label="Urutkan pesanan"
+              >
+                <option value="newest">Terbaru</option>
+                <option value="oldest">Terlama</option>
+              </select>
               <input
                 type="text"
-                className="form-input"
-                placeholder="Cari kode order, bahan, ukuran..."
+                className="form-input my-search-input"
+                placeholder="Cari kode, bahan, ukuran..."
                 value={search}
                 onChange={e => setSearch(e.target.value)}
               />
@@ -671,15 +716,17 @@ export default function OrdersPage() {
           </div>
         )}
 
-        {/* Empty State or Order List */}
-        {!error && orders.length === 0 ? (
+        {/* Skeleton Loading / Empty State / Order List */}
+        {loading ? (
+          <OrdersSkeletonList />
+        ) : !error && orders.length === 0 ? (
           <div className="empty-state">
             <Icon name="fileText" size="xl" />
             <h3>Belum ada pesanan</h3>
-            <p>Pilih ukuran banner, upload desain, dan pantau setiap tahap produksinya langsung di halaman ini.</p>
-            <button className="btn btn-primary" onClick={() => navigate('/')}>
+            <p>Pilih ukuran banner, upload desain, dan pantau proses cetaknya langsung di sini.</p>
+            <Link to="/" className="btn btn-primary">
               Mulai Pesan Sekarang
-            </button>
+            </Link>
           </div>
         ) : filteredOrders.length === 0 ? (
           <div className="empty-state">

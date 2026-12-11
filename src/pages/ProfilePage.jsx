@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useNavigate, useLocation } from 'react-router-dom'
+import { useNavigate, useLocation, Link } from 'react-router-dom'
 import Icon from '../components/Icons'
 import { useAuth } from '../context/AuthContext'
 import { consumeReturnTo } from '../lib/returnTo'
@@ -61,7 +61,8 @@ export default function ProfilePage() {
     }
 
     // Work out where to go next before saving (saving flips the "complete" flag)
-    const target = consumeReturnTo() || location.state?.from || '/'
+    const fromParam = new URLSearchParams(location.search).get('from') || location.state?.from
+    const target = consumeReturnTo() || fromParam || '/'
 
     setSaving(true)
     const cleaned = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, String(v).trim()]))
@@ -73,7 +74,7 @@ export default function ProfilePage() {
       return
     }
 
-    if (isOnboarding || location.state?.from) {
+    if (isOnboarding || fromParam) {
       navigate(target === '/profil' ? '/' : target, { replace: true })
     } else {
       setSaved(true)
@@ -206,9 +207,12 @@ export default function ProfilePage() {
                   <Icon name="logOut" size="sm" /> Keluar
                 </button>
               ) : (
-                <button type="button" className="btn btn-ghost" onClick={() => navigate(-1)}>
+                <Link
+                  to={new URLSearchParams(location.search).get('from') || location.state?.from || '/'}
+                  className="btn btn-ghost"
+                >
                   <Icon name="arrowLeft" size="sm" /> Kembali
-                </button>
+                </Link>
               )}
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 {saved && <span style={{ fontSize: 13, color: 'var(--green)' }}>✓ Profil tersimpan</span>}

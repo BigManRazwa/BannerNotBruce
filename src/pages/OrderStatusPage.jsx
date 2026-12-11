@@ -1,16 +1,17 @@
 import { useState, useEffect, useCallback } from 'react'
-import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
+import { useParams, useLocation, Link } from 'react-router-dom'
 import Icon from '../components/Icons'
+import PaymentGatewayCard from '../components/PaymentGatewayCard'
 import { PageLoader } from '../components/RequireAuth'
 import { formatIDR } from '../context/OrderContext'
 import { getOrderByCode, getDesignUrl, subscribeToOrder, confirmOrderReceived } from '../lib/orders'
+import { getPaymentStatusMeta, isOrderPaid } from '../lib/payments'
 import {
   ORDER_STAGES, STATUS_META, stageIndex, progressPercent, turnaroundLabel, formatDateTime,
 } from '../lib/orderStatus'
 
 export default function OrderStatusPage() {
   const { code } = useParams()
-  const navigate = useNavigate()
   const location = useLocation()
   const [order, setOrder] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -59,7 +60,7 @@ export default function OrderStatusPage() {
             <Icon name={error ? 'x' : 'fileText'} size="xl" />
             <h3>{error ? 'Gagal memuat pesanan' : 'Pesanan tidak ditemukan'}</h3>
             <p>{error || `Tidak ada pesanan dengan kode ${code} di akun Anda.`}</p>
-            <button className="btn btn-primary" onClick={() => navigate('/pesanan')}>Lihat Semua Pesanan</button>
+            <Link to="/pesanan" className="btn btn-primary">Lihat Semua Pesanan</Link>
           </div>
         </div>
       </div>
@@ -67,6 +68,8 @@ export default function OrderStatusPage() {
   }
 
   const meta = STATUS_META[order.status] || STATUS_META.received
+  const payMeta = getPaymentStatusMeta(order.payment_status)
+  const paid = isOrderPaid(order)
   const isCancelled = order.status === 'cancelled'
   const current = stageIndex(order.status)
   const percent = progressPercent(order.status)
@@ -110,9 +113,18 @@ export default function OrderStatusPage() {
               <h2>Status Produksi &amp; Pengiriman</h2>
               <p className="checkout-desc">Dipesan {formatDateTime(order.created_at)} • Halaman ini diperbarui otomatis.</p>
             </div>
-            <div className={`status-wip-pill tone-${meta.tone}`}>
-              {!isCancelled && order.status !== 'completed' && <span className="status-wip-dot" />}
-              {meta.label}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              {!isCancelled && (
+                <span className={`mt-3status-pill tone-${payMeta.tone}`}>
+                  {order.payment_status === 'pembayaran_tertunda' && <span className="mt-pulse-dot" />}
+                  {paid && <Icon name="check" size="sm" />}
+                  {payMeta.label}
+                </span>
+              )}
+              <div className={`status-wip-pill tone-${meta.tone}`}>
+                {!isCancelled && order.status !== 'completed' && <span className="status-wip-dot" />}
+                {meta.label}
+              </div>
             </div>
           </div>
         </div>
@@ -172,11 +184,20 @@ export default function OrderStatusPage() {
           <div className="status-banner success">
             <Icon name="checkCircle" />
             <div>
-              <strong>Pesanan berhasil dikirim!</strong>
-              <p>Tim kami akan menghubungi Anda via WhatsApp untuk konfirmasi pembayaran. Simpan kode pesanan <b>{order.order_code}</b>.</p>
+              <strong>Pesanan berhasil dibuat!</strong>
+              <p>
+                {paid
+                  ? <>Pembayaran untuk pesanan <b>#{order.order_code}</b> telah diterima dan masuk ke Antrean Cetak.</>
+                  : <>Selesaikan pembayaran pesanan <b>#{order.order_code}</b> pada panel di bawah agar pesanan langsung masuk ke Antrean Cetak.</>}
+              </p>
             </div>
             <button className="status-banner-close" onClick={() => setJustCreated(false)} aria-label="Tutup"><Icon name="x" size="sm" /></button>
           </div>
+        )}
+
+        {/* Custom Midtrans Core API Payment UI */}
+        {!isCancelled && (
+          <PaymentGatewayCard order={order} onOrderUpdated={load} />
         )}
 
         {isCancelled && (
@@ -218,7 +239,11 @@ export default function OrderStatusPage() {
                   </div>
                   <div className="status-progress-meta">
                     <span><Icon name="clock" size="sm" /> Diperbarui {formatDateTime(order.updated_at)}</span>
-                    <span>Kecepatan: <strong>{turnaroundLabel(order.turnaround)}</strong></span>
+                    <span>
+                      {!paid
+                        ? <strong style={{ color: '#fbbf24' }}>Menunggu Pembayaran Berhasil untuk naik cetak</strong>
+                        : <>Kecepatan: <strong>{turnaroundLabel(order.turnaround)}</strong></>}
+                    </span>
                   </div>
                 </div>
               )}
@@ -324,7 +349,19 @@ export default function OrderStatusPage() {
               <div className="summary-body">
                 <div className="summary-lines">
                   <div className="summary-line"><span className="label">Harga per Pcs</span><span className="value">{formatIDR(order.unit_price)}</span></div>
-                  <div className="summary-line"><span className="label">Subtotal ({order.quantity} Pcs)</span><span className="value">{formatIDR(order.subtotal)}</span></div>
+                  <div className="summary-line"><span className="label">Subtotal ({order.quantity} Pcs)</span><span className="value">{formatIDR((Number(order.unit_price) || 0) * (Number(order.quantity) || 1))}</span></div>
+                  {Number(order.sale_discount) > 0 && (
+                    <div className="summary-line">
+                      <span className="label" style={{ color: '#6ee7b7' }}>Sale ({order.sale_label || 'Promo'})</span>
+                      <span className="value" style={{ color: '#6ee7b7', fontWeight: 700 }}>−{formatIDR(order.sale_discount)}</span>
+                    </div>
+                  )}
+                  {Number(order.coupon_discount) > 0 && (
+                    <div className="summary-line">
+                      <span className="label" style={{ color: '#6ee7b7' }}>Kupon ({order.coupon_code || 'PROMO'})</span>
+                      <span className="value" style={{ color: '#6ee7b7', fontWeight: 700 }}>−{formatIDR(order.coupon_discount)}</span>
+                    </div>
+                  )}
                   {order.turnaround_fee > 0 && (
                     <div className="summary-line"><span className="label">Percepatan Produksi</span><span className="value">{formatIDR(order.turnaround_fee)}</span></div>
                   )}
@@ -337,12 +374,15 @@ export default function OrderStatusPage() {
                 </div>
               </div>
               <div className="summary-actions">
-                <button className="btn btn-primary" onClick={() => navigate('/')}>
+                <Link to="/transaksi" className="btn btn-secondary">
+                  <Icon name="history" size="sm" /> Riwayat Transaksi
+                </Link>
+                <Link to="/" className="btn btn-primary">
                   <Icon name="plus" size="sm" /> Buat Pesanan Baru
-                </button>
-                <button className="btn btn-secondary" onClick={() => navigate('/pesanan')}>
+                </Link>
+                <Link to="/pesanan" className="btn btn-secondary">
                   <Icon name="arrowLeft" size="sm" /> Semua Pesanan
-                </button>
+                </Link>
               </div>
             </div>
 

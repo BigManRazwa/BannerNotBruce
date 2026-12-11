@@ -384,3 +384,7 @@ create policy "site_settings: authenticated can upsert" on public.site_settings
 do $$ begin
   alter publication supabase_realtime add table public.site_settings;
 exception when duplicate_object or undefined_object then null; end $$;
+
+-- Note: Notifications (public.notifications, public.notification_reads) and
+-- Customer Service chat (public.support_tickets, public.support_messages)
+-- live in supabase/notifications_and_cs_setup.sql.

@@ -184,6 +184,8 @@ export function AuthProvider({ children }) {
         confirm_custom_price: true,
         download_files: true,
         manage_catalog: true,
+        manage_discounts: true,
+        handle_support: true,
         delete_orders: true,
       }
     : (staffEntry?.permissions || {
@@ -191,6 +193,8 @@ export function AuthProvider({ children }) {
         confirm_custom_price: true,
         download_files: true,
         manage_catalog: false,
+        manage_discounts: false,
+        handle_support: true,
         delete_orders: false,
       })
   const profile = readProfile(user)

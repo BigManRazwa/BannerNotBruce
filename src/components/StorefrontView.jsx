@@ -1,9 +1,10 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import Icon from './Icons'
 import LightRays from './LightRays'
 import { useOrder } from '../context/OrderContext'
 import { useAuth } from '../context/AuthContext'
+import { computeUnitSale } from '../lib/discounts'
 
 function getPreviewBox(w, h) {
   const safeW = Math.max(20, Number(w) || 100)
@@ -25,17 +26,19 @@ function getPreviewBox(w, h) {
   }
 }
 
-function SizeCard({ size, index, isPopular, isDemo, siteText, customPrices, order, updateOrder, requestCustomSizePrice, priceRequests, getConfirmedCustomPrice, user, profile, navigate }) {
+function SizeCard({ size, index, isPopular, isDemo, siteText, customPrices, discountConfig, order, updateOrder, requestCustomSizePrice, priceRequests, getConfirmedCustomPrice, user, profile }) {
   const [requestToast, setRequestToast] = useState(false)
 
   const handleSelect = () => {
     if (isDemo) return
     updateOrder({ selectedSize: index })
-    navigate('/order')
   }
 
   const w = size.isCustom ? (order?.customWidth || 100) : size.w
   const h = size.isCustom ? (order?.customHeight || 200) : size.h
+  const targetUrl = size.isCustom
+    ? `/order?size=custom&w=${encodeURIComponent(w)}&h=${encodeURIComponent(h)}`
+    : `/order?size=${encodeURIComponent(size.id || index)}`
   const { iw, ih } = getPreviewBox(w, h)
 
   const sizeKey = `${Math.max(20, Math.round(Number(w) || 100))}x${Math.max(20, Math.round(Number(h) || 200))}`
@@ -44,6 +47,15 @@ function SizeCard({ size, index, isPopular, isDemo, siteText, customPrices, orde
     : null
 
   const displayPrice = size.isCustom ? confirmedCustomPrice : size.price
+  const saleInfo = displayPrice !== null && Number(displayPrice) > 0
+    ? computeUnitSale({
+        discountConfig,
+        rawUnitPrice: displayPrice,
+        sizeObj: size,
+        isCustom: Boolean(size.isCustom),
+        customKey: sizeKey,
+      })
+    : { hasSale: false, finalUnitPrice: displayPrice, badgeText: '', saleLabel: '' }
   const pendingReq = size.isCustom && !isDemo
     ? priceRequests.find(r => r.sizeKey === sizeKey && r.status === 'pending')
     : null
@@ -57,11 +69,24 @@ function SizeCard({ size, index, isPopular, isDemo, siteText, customPrices, orde
   }
 
   return (
-    <div className={`size-card hover-lift ${isPopular ? 'popular' : ''}`} onClick={handleSelect}>
+    <div className={`size-card hover-lift ${isPopular ? 'popular' : ''}`}>
+      {!isDemo && (
+        <Link
+          to={targetUrl}
+          className="size-card-overlay-link"
+          aria-label={size.isCustom ? `Ukuran Custom (${w} × ${h} cm)` : size.name}
+          onClick={handleSelect}
+        />
+      )}
       <div className="size-card-preview">
         {size.tag && !size.isCustom && (
           <span className="badge badge-purple badge-sm" style={{ position: 'absolute', top: 10, left: 10, zIndex: 2 }}>
             {size.tag}
+          </span>
+        )}
+        {saleInfo.hasSale && (
+          <span className="size-sale-badge" title={saleInfo.saleLabel}>
+            SALE {saleInfo.badgeText}
           </span>
         )}
         <div
@@ -79,7 +104,7 @@ function SizeCard({ size, index, isPopular, isDemo, siteText, customPrices, orde
       <h4>{size.isCustom ? `Ukuran Custom (${w} × ${h} cm)` : size.name}</h4>
 
       {size.isCustom ? (
-        <div className="size-custom-inline" onClick={e => e.stopPropagation()}>
+        <div className="size-custom-inline size-card-interactive" onClick={e => e.stopPropagation()}>
           <label className="size-custom-field">
             <span>Lebar (cm)</span>
             <input
@@ -130,13 +155,16 @@ function SizeCard({ size, index, isPopular, isDemo, siteText, customPrices, orde
         displayPrice !== null ? (
           <div className="size-price">
             <span className="label" style={{ color: 'var(--green)', fontWeight: 600 }}>
-              {siteText.sizeCardCustomPriceLabel || 'Harga Tersedia'}
+              {saleInfo.hasSale ? (saleInfo.saleLabel || 'Harga Sale') : (siteText.sizeCardCustomPriceLabel || 'Harga Tersedia')}
             </span>
+            {saleInfo.hasSale && (
+              <del className="size-price-old">Rp {Number(displayPrice).toLocaleString('id-ID')}</del>
+            )}
             <span className="currency">Rp</span>
-            <span className="amount">{Number(displayPrice).toLocaleString('id-ID')}</span>
+            <span className="amount">{Number(saleInfo.finalUnitPrice).toLocaleString('id-ID')}</span>
           </div>
         ) : (
-          <div className="custom-price-unconfirmed" onClick={e => e.stopPropagation()}>
+          <div className="custom-price-unconfirmed size-card-interactive" onClick={e => e.stopPropagation()}>
             {pendingReq || requestToast ? (
               <div className="custom-price-waiting-pill">
                 <Icon name="clock" size="sm" />
@@ -160,30 +188,52 @@ function SizeCard({ size, index, isPopular, isDemo, siteText, customPrices, orde
         )
       ) : (
         <div className="size-price">
-          <span className="label">{siteText.sizeCardPricePrefix || 'Mulai dari'}</span>
+          <span className="label">{saleInfo.hasSale ? (saleInfo.saleLabel || 'Sale') : (siteText.sizeCardPricePrefix || 'Mulai dari')}</span>
+          {saleInfo.hasSale && (
+            <del className="size-price-old">Rp {Number(displayPrice || 0).toLocaleString('id-ID')}</del>
+          )}
           <span className="currency">Rp</span>
-          <span className="amount">{Number(displayPrice || 0).toLocaleString('id-ID')}</span>
+          <span className="amount">{Number(saleInfo.finalUnitPrice || 0).toLocaleString('id-ID')}</span>
         </div>
       )}
 
-      <button
-        type="button"
-        className={`btn ${isPopular ? 'btn-primary' : size.isCustom ? 'btn-outline' : 'btn-secondary'} btn-sm`}
-      >
-        {size.isCustom
-          ? (siteText.sizeCardCustomBtnLabel || 'Atur Pesanan Custom')
-          : (siteText.sizeCardBtnLabel || 'Pilih Ukuran & Konfigurasi')}
-        <Icon name="arrowRight" size="sm" />
-      </button>
+      {isDemo ? (
+        <button
+          type="button"
+          className={`btn ${size.isCustom ? 'btn-outline' : 'btn-secondary'} btn-sm`}
+        >
+          {size.isCustom
+            ? (siteText.sizeCardCustomBtnLabel || 'Atur Pesanan Custom')
+            : (siteText.sizeCardBtnLabel || 'Pilih Ukuran & Konfigurasi')}
+          <Icon name="arrowRight" size="sm" />
+        </button>
+      ) : (
+        <Link
+          to={targetUrl}
+          onClick={handleSelect}
+          className={`btn ${size.isCustom ? 'btn-outline' : 'btn-secondary'} btn-sm`}
+          style={{ position: 'relative', zIndex: 2 }}
+        >
+          {size.isCustom
+            ? (siteText.sizeCardCustomBtnLabel || 'Atur Pesanan Custom')
+            : (siteText.sizeCardBtnLabel || 'Pilih Ukuran & Konfigurasi')}
+          <Icon name="arrowRight" size="sm" />
+        </Link>
+      )}
     </div>
   )
 }
 
-function MaterialSpecCard({ title, subtitle, desc, badge, specs = [], variant = 'vinyl', extra = 0, includedLabel = 'Termasuk', isDraftPreview = false }) {
+function MaterialSpecCard({ title, subtitle, desc, badge, saleBadge = '', specs = [], variant = 'vinyl', extra = 0, includedLabel = 'Termasuk', isDraftPreview = false }) {
   return (
     <div className={`material-card hover-lift ${isDraftPreview ? 'demo-draft-highlight' : ''}`}>
       <div className={`material-card-img material-${variant || 'vinyl'}`}>
         {badge && <span className="badge badge-blue" style={{ position: 'absolute', top: 12, left: 12 }}>{badge}</span>}
+        {saleBadge && (
+          <span className="size-sale-badge" style={{ top: 44, right: 12 }}>
+            SALE {saleBadge}
+          </span>
+        )}
         <span className="badge badge-purple" style={{ position: 'absolute', top: 12, right: 12 }}>
           {Number(extra) > 0 ? `+Rp ${Number(extra).toLocaleString('id-ID')}` : includedLabel}
         </span>
@@ -212,15 +262,22 @@ export default function StorefrontView({
   onSelectDemoSection = null,
   sectionRefs = null,
 }) {
-  const navigate = useNavigate()
   const { user, profile } = useAuth()
   const liveOrderCtx = useOrder()
+
+  useEffect(() => {
+    if (isDemo) return
+    if (window.location.hash === '#size-section') {
+      document.getElementById('size-section')?.scrollIntoView({ behavior: 'smooth' })
+    }
+  }, [isDemo])
 
   const sizes = demoConfig?.sizes || liveOrderCtx.sizes
   const sizeCategories = demoConfig?.sizeCategories || liveOrderCtx.sizeCategories
   const materials = demoConfig?.materials || liveOrderCtx.materials
   const siteText = demoConfig?.siteText || liveOrderCtx.siteText
   const customPrices = demoConfig?.customPrices || liveOrderCtx.customPrices
+  const discountConfig = demoConfig?.discountConfig || liveOrderCtx.discountConfig
   const orderState = demoConfig?.order || liveOrderCtx.order
 
   const [filterIdx, setFilterIdx] = useState(0)
@@ -237,7 +294,6 @@ export default function StorefrontView({
     if (isDemo) return
     const customIdx = sizes.findIndex(s => s.isCustom)
     if (customIdx !== -1) liveOrderCtx.updateOrder({ selectedSize: customIdx })
-    navigate('/order')
   }
 
   const activeCategory = sizeCategories[filterIdx] || sizeCategories[0] || 'Semua Populer'
@@ -292,8 +348,8 @@ export default function StorefrontView({
             <div className="demo-navbar-links">
               <span className="active"><Icon name="ruler" size="sm" /> {siteText.navSizesLabel || 'Ukuran Banner'}</span>
               <span><Icon name="edit" size="sm" /> {siteText.navCustomLabel || 'Pesan Custom'}</span>
-              <span><Icon name="eye" size="sm" /> {siteText.navPreviewLabel || 'Preview Desain'}</span>
               <span><Icon name="clock" size="sm" /> {siteText.navOrdersLabel || 'Pesanan Saya'}</span>
+              <span><Icon name="messageCircle" size="sm" /> Customer Service</span>
             </div>
             <div className="navbar-phone">
               <Icon name="phone" size="sm" />
@@ -340,10 +396,21 @@ export default function StorefrontView({
         <div className="lp-hero-fade" />
 
         <div className="container lp-hero-inner">
-          <span className="lp-pill">
-            <span className="lp-pill-tag"><Icon name="zap" size="sm" /> {siteText.heroPillTag}</span>
-            {siteText.heroPillText}
-          </span>
+          {discountConfig?.globalSale?.enabled ? (
+            <span className="lp-pill lp-pill-sale">
+              <span className="lp-pill-tag"><Icon name="tag" size="sm" /> SALE</span>
+              {discountConfig.globalSale.title || 'Promo Spesial'} — Diskon{' '}
+              {discountConfig.globalSale.type === 'percent'
+                ? `${discountConfig.globalSale.value}%`
+                : `Rp ${Number(discountConfig.globalSale.value || 0).toLocaleString('id-ID')}`}{' '}
+              semua banner!
+            </span>
+          ) : (
+            <span className="lp-pill">
+              <span className="lp-pill-tag"><Icon name="zap" size="sm" /> {siteText.heroPillTag}</span>
+              {siteText.heroPillText}
+            </span>
+          )}
 
           <h1 className="lp-title">
             {siteText.heroTitleMain}{' '}
@@ -353,14 +420,37 @@ export default function StorefrontView({
           <p className="lp-subtitle">{siteText.heroSubtitle}</p>
 
           <div className="lp-cta">
-            <button type="button" className="btn btn-primary btn-lg" onClick={scrollToSizes}>
-              {siteText.heroBtnPrimary}
-              <Icon name="arrowRight" size="sm" />
-            </button>
-            <button type="button" className="btn btn-glass btn-lg" onClick={handleCustomHeroClick}>
-              <Icon name="edit" size="sm" />
-              {siteText.heroBtnSecondary}
-            </button>
+            {isDemo ? (
+              <>
+                <button type="button" className="btn btn-primary btn-lg" onClick={scrollToSizes}>
+                  {siteText.heroBtnPrimary}
+                  <Icon name="arrowRight" size="sm" />
+                </button>
+                <button type="button" className="btn btn-glass btn-lg" onClick={handleCustomHeroClick}>
+                  <Icon name="edit" size="sm" />
+                  {siteText.heroBtnSecondary}
+                </button>
+              </>
+            ) : (
+              <>
+                <a
+                  href="#size-section"
+                  className="btn btn-primary btn-lg"
+                  onClick={e => { e.preventDefault(); scrollToSizes() }}
+                >
+                  {siteText.heroBtnPrimary}
+                  <Icon name="arrowRight" size="sm" />
+                </a>
+                <Link
+                  to="/order?size=custom"
+                  className="btn btn-glass btn-lg"
+                  onClick={handleCustomHeroClick}
+                >
+                  <Icon name="edit" size="sm" />
+                  {siteText.heroBtnSecondary}
+                </Link>
+              </>
+            )}
           </div>
 
           <div className="lp-stats">
@@ -387,22 +477,39 @@ export default function StorefrontView({
             {siteText.stepsDesc && <p className="section-desc">{siteText.stepsDesc}</p>}
           </div>
           <div className="lp-steps">
-            {(siteText.steps || []).map((step, i) => (
-              <div
-                key={i}
-                className="lp-step"
-                onClick={() => {
-                  if (isDemo) return
-                  if (step.to === '/') scrollToSizes()
-                  else navigate(step.to || '/order')
-                }}
-              >
-                <span className="lp-step-num">0{i + 1}</span>
-                <div className="lp-step-icon"><Icon name={step.icon || 'grid'} /></div>
-                <h4>{step.title}</h4>
-                <p>{step.sub}</p>
-              </div>
-            ))}
+            {(siteText.steps || []).map((step, i) => {
+              const inner = (
+                <>
+                  <span className="lp-step-num">0{i + 1}</span>
+                  <div className="lp-step-icon"><Icon name={step.icon || 'grid'} /></div>
+                  <h4>{step.title}</h4>
+                  <p>{step.sub}</p>
+                </>
+              )
+              if (isDemo) {
+                return (
+                  <div key={i} className="lp-step">
+                    {inner}
+                  </div>
+                )
+              }
+              const stepTo = step.to === '/' ? '/#size-section' : (step.to || '/order')
+              return (
+                <Link
+                  key={i}
+                  to={stepTo}
+                  className="lp-step"
+                  onClick={e => {
+                    if (step.to === '/') {
+                      e.preventDefault()
+                      scrollToSizes()
+                    }
+                  }}
+                >
+                  {inner}
+                </Link>
+              )
+            })}
           </div>
         </div>
       </section>
@@ -443,6 +550,7 @@ export default function StorefrontView({
                 isDemo={isDemo}
                 siteText={siteText}
                 customPrices={customPrices}
+                discountConfig={discountConfig}
                 order={orderState}
                 updateOrder={liveOrderCtx.updateOrder}
                 requestCustomSizePrice={liveOrderCtx.requestCustomSizePrice}
@@ -450,7 +558,6 @@ export default function StorefrontView({
                 getConfirmedCustomPrice={liveOrderCtx.getConfirmedCustomPrice}
                 user={user}
                 profile={profile}
-                navigate={navigate}
               />
             ))}
           </div>
@@ -470,20 +577,32 @@ export default function StorefrontView({
             {siteText.materialSectionDesc && <p className="section-desc">{siteText.materialSectionDesc}</p>}
           </div>
           <div className="material-grid">
-            {materials.map((mat, i) => (
-              <MaterialSpecCard
-                key={mat.id || i}
-                variant={mat.variant || (i % 3 === 0 ? 'vinyl' : i % 3 === 1 ? 'blockout' : 'mesh')}
-                title={mat.name}
-                subtitle={mat.subtitle}
-                desc={mat.desc}
-                badge={mat.badge}
-                extra={mat.extra}
-                includedLabel={siteText.materialIncludedLabel || 'Termasuk'}
-                specs={mat.specs || ['Kualitas cetak resolusi tinggi', 'Tahan cuaca & anti-pudar']}
-                isDraftPreview={Boolean(mat._isDraftPreview)}
-              />
-            ))}
+            {materials.map((mat, i) => {
+              const matchingMatRule = (discountConfig?.itemSales || []).find(r => (
+                r.enabled && r.targetType === 'material' && Array.isArray(r.targetIds) &&
+                (r.targetIds.includes(String(mat.id)) || r.targetIds.includes(String(mat.name)))
+              ))
+              const matSaleBadge = matchingMatRule
+                ? (matchingMatRule.discountType === 'percent'
+                    ? `-${matchingMatRule.discountValue}%`
+                    : `-Rp ${Number(matchingMatRule.discountValue || 0).toLocaleString('id-ID')}`)
+                : ''
+              return (
+                <MaterialSpecCard
+                  key={mat.id || i}
+                  variant={mat.variant || (i % 3 === 0 ? 'vinyl' : i % 3 === 1 ? 'blockout' : 'mesh')}
+                  title={mat.name}
+                  subtitle={mat.subtitle}
+                  desc={mat.desc}
+                  badge={mat.badge}
+                  saleBadge={matSaleBadge}
+                  extra={mat.extra}
+                  includedLabel={siteText.materialIncludedLabel || 'Termasuk'}
+                  specs={mat.specs || ['Kualitas cetak resolusi tinggi', 'Tahan cuaca & anti-pudar']}
+                  isDraftPreview={Boolean(mat._isDraftPreview)}
+                />
+              )
+            })}
           </div>
         </div>
       </section>

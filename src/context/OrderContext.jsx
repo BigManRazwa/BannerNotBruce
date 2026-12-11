@@ -1,5 +1,14 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
+import { useAuth } from './AuthContext'
+import {
+  DEFAULT_DISCOUNT_CONFIG,
+  computeUnitSale,
+  evaluateCoupon,
+  normalizeCouponCode,
+  hasUserRedeemedCoupon,
+  getCouponRemainingQty,
+} from '../lib/discounts'
 
 const OrderContext = createContext()
 
@@ -137,6 +146,8 @@ export const DEFAULT_STAFF_ACCOUNTS = [
       confirm_custom_price: true,
       download_files: true,
       manage_catalog: false,
+      manage_discounts: false,
+      handle_support: true,
       delete_orders: false,
     },
     createdAt: '2026-11-01T08:00:00.000Z',
@@ -158,6 +169,8 @@ export const CMS_STORAGE_KEY = 'cetakbanner:cms_config_v1'
 export const CUSTOM_PRICES_KEY = 'cetakbanner:custom_prices_v1'
 export const PRICE_REQUESTS_KEY = 'cetakbanner:price_requests_v1'
 export const STAFF_ACCOUNTS_KEY = 'cetakbanner:staff_accounts_v1'
+export const DISCOUNT_CONFIG_KEY = 'cetakbanner:discount_config_v1'
+export const COUPONS_STORAGE_KEY = 'cetakbanner:discount_coupons_v1'
 
 function readJsonStorage(key, fallback) {
   try {
@@ -213,14 +226,17 @@ const DEFAULT_ORDER = {
   paymentMethod: 0,
   billingCheckbox: true,
   productionNotes: '',
+  couponCode: '',
   designTransform: null,
 }
 
 const ORDER_STORAGE_KEY = 'cetakbanner:order'
+const ORDER_DRAFT_LOCAL_KEY = 'cetakbanner:order_draft'
 
 function loadOrder() {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(ORDER_STORAGE_KEY) || 'null')
+    const raw = sessionStorage.getItem(ORDER_STORAGE_KEY) || localStorage.getItem(ORDER_DRAFT_LOCAL_KEY)
+    const saved = JSON.parse(raw || 'null')
     return saved ? { ...DEFAULT_ORDER, ...saved, uploadedFile: null, uploadedFileUrl: null } : DEFAULT_ORDER
   } catch {
     return DEFAULT_ORDER
@@ -228,6 +244,7 @@ function loadOrder() {
 }
 
 export function OrderProvider({ children }) {
+  const { user: authUser } = useAuth()
   const [order, setOrder] = useState(loadOrder)
 
   // Live CMS state (Sizes, Categories, Materials, Grommets, Turnarounds, Site Text)
@@ -262,6 +279,24 @@ export function OrderProvider({ children }) {
   // Staff Accounts & Granular Permissions managed by Admin
   const [staffAccounts, setStaffAccounts] = useState(() => readJsonStorage(STAFF_ACCOUNTS_KEY, DEFAULT_STAFF_ACCOUNTS))
 
+  // Global Sale, Item Sales, and Coupons (controlled by Admin & permitted Staff)
+  const [discountConfig, setDiscountConfig] = useState(() => {
+    const saved = readJsonStorage(DISCOUNT_CONFIG_KEY, null)
+    return saved
+      ? {
+        ...DEFAULT_DISCOUNT_CONFIG,
+        ...saved,
+        globalSale: { ...DEFAULT_DISCOUNT_CONFIG.globalSale, ...(saved.globalSale || {}) },
+        itemSales: Array.isArray(saved.itemSales) ? saved.itemSales : [],
+        presets: Array.isArray(saved.presets) ? saved.presets : [],
+      }
+      : DEFAULT_DISCOUNT_CONFIG
+  })
+  const [coupons, setCoupons] = useState(() => {
+    const saved = readJsonStorage(COUPONS_STORAGE_KEY, [])
+    return Array.isArray(saved) ? saved : []
+  })
+
   // Keep module-level SIZES, MATERIALS, GROMMETS synced for any code importing them directly
   SIZES = cmsConfig.sizes
   MATERIALS = cmsConfig.materials
@@ -269,7 +304,9 @@ export function OrderProvider({ children }) {
 
   useEffect(() => {
     const { uploadedFile, uploadedFileUrl, ...rest } = order // eslint-disable-line no-unused-vars
-    try { sessionStorage.setItem(ORDER_STORAGE_KEY, JSON.stringify(rest)) } catch { /* ignore */ }
+    const serialized = JSON.stringify(rest)
+    try { sessionStorage.setItem(ORDER_STORAGE_KEY, serialized) } catch { /* ignore */ }
+    try { localStorage.setItem(ORDER_DRAFT_LOCAL_KEY, serialized) } catch { /* ignore */ }
   }, [order])
 
   // Load & subscribe to Supabase `site_settings` table (if present) + cross-tab localStorage events
@@ -298,6 +335,19 @@ export function OrderProvider({ children }) {
         } else if (row.key === 'staff_accounts' && Array.isArray(row.value)) {
           setStaffAccounts(row.value)
           writeJsonStorage(STAFF_ACCOUNTS_KEY, row.value)
+        } else if (row.key === 'discount_config' && row.value) {
+          const mergedDiscount = {
+            ...DEFAULT_DISCOUNT_CONFIG,
+            ...row.value,
+            globalSale: { ...DEFAULT_DISCOUNT_CONFIG.globalSale, ...(row.value.globalSale || {}) },
+            itemSales: Array.isArray(row.value.itemSales) ? row.value.itemSales : [],
+            presets: Array.isArray(row.value.presets) ? row.value.presets : [],
+          }
+          setDiscountConfig(mergedDiscount)
+          writeJsonStorage(DISCOUNT_CONFIG_KEY, mergedDiscount)
+        } else if (row.key === 'discount_coupons' && Array.isArray(row.value)) {
+          setCoupons(row.value)
+          writeJsonStorage(COUPONS_STORAGE_KEY, row.value)
         }
       }
     } catch { /* table may not be created yet; localStorage fallback handles everything */ }
@@ -322,6 +372,10 @@ export function OrderProvider({ children }) {
         try { setPriceRequests(JSON.parse(e.newValue)) } catch { /* ignore */ }
       } else if (e.key === STAFF_ACCOUNTS_KEY && e.newValue) {
         try { setStaffAccounts(JSON.parse(e.newValue)) } catch { /* ignore */ }
+      } else if (e.key === DISCOUNT_CONFIG_KEY && e.newValue) {
+        try { setDiscountConfig(JSON.parse(e.newValue)) } catch { /* ignore */ }
+      } else if (e.key === COUPONS_STORAGE_KEY && e.newValue) {
+        try { setCoupons(JSON.parse(e.newValue)) } catch { /* ignore */ }
       }
     }
     window.addEventListener('storage', onStorage)
@@ -440,17 +494,36 @@ export function OrderProvider({ children }) {
     const nextRequests = priceRequests.map(req =>
       req.sizeKey === sizeKey
         ? {
-            ...req,
-            status: 'confirmed',
-            confirmedPrice: cleanPrice,
-            confirmedBy,
-            confirmedAt: nowIso,
-            updatedAt: nowIso,
-          }
+          ...req,
+          status: 'confirmed',
+          confirmedPrice: cleanPrice,
+          confirmedBy,
+          confirmedAt: nowIso,
+          updatedAt: nowIso,
+        }
         : req
     )
     setPriceRequests(nextRequests)
     await persistSetting('price_requests', PRICE_REQUESTS_KEY, nextRequests)
+
+    // Also push cross-device notification into public.notifications for matching customer accounts
+    const targetUserIds = Array.from(new Set(
+      priceRequests.filter(r => r.sizeKey === sizeKey && r.userId).map(r => r.userId)
+    ))
+    if (targetUserIds.length > 0) {
+      try {
+        await supabase.from('notifications').insert(
+          targetUserIds.map(uid => ({
+            user_id: uid,
+            type: 'custom_price',
+            title: `Harga Custom ${sw}×${sh} cm Disetujui`,
+            message: `Staff menetapkan harga ${formatIDR(cleanPrice)} untuk ukuran ${sw} × ${sh} cm. Klik untuk lanjut memesan.`,
+            link: '/order',
+            meta: { sizeKey, w: sw, h: sh, price: cleanPrice },
+          }))
+        )
+      } catch { /* ignore if notifications table not created yet */ }
+    }
   }
 
   const removeCustomSizePrice = async (sizeKey) => {
@@ -472,19 +545,149 @@ export function OrderProvider({ children }) {
     window.dispatchEvent(new CustomEvent('cetakbanner:staff-updated'))
   }
 
+  const updateDiscountConfig = async (nextConfigOrUpdater) => {
+    const resolved = typeof nextConfigOrUpdater === 'function'
+      ? nextConfigOrUpdater(discountConfig)
+      : { ...discountConfig, ...nextConfigOrUpdater }
+    const normalized = {
+      ...DEFAULT_DISCOUNT_CONFIG,
+      ...resolved,
+      globalSale: { ...DEFAULT_DISCOUNT_CONFIG.globalSale, ...(resolved.globalSale || {}) },
+      itemSales: Array.isArray(resolved.itemSales) ? resolved.itemSales : [],
+      presets: Array.isArray(resolved.presets) ? resolved.presets : [],
+    }
+    setDiscountConfig(normalized)
+    await persistSetting('discount_config', DISCOUNT_CONFIG_KEY, normalized)
+    return normalized
+  }
+
+  const saveCouponsList = async (nextList) => {
+    const clean = Array.isArray(nextList) ? nextList : []
+    setCoupons(clean)
+    await persistSetting('discount_coupons', COUPONS_STORAGE_KEY, clean)
+    return clean
+  }
+
+  const fetchLatestCoupons = async () => {
+    try {
+      const { data } = await supabase
+        .from('site_settings')
+        .select('value')
+        .eq('key', 'discount_coupons')
+        .maybeSingle()
+      if (Array.isArray(data?.value)) {
+        setCoupons(data.value)
+        writeJsonStorage(COUPONS_STORAGE_KEY, data.value)
+        return data.value
+      }
+    } catch { /* fallback to state */ }
+    return coupons
+  }
+
+  const claimCouponCode = async (rawCode, actingUser = authUser) => {
+    const clean = normalizeCouponCode(rawCode)
+    if (!clean) throw new Error('Masukkan kode kupon terlebih dahulu.')
+    const latestList = await fetchLatestCoupons()
+    const target = latestList.find(c => normalizeCouponCode(c.code) === clean)
+    if (!target) throw new Error('Kode kupon tidak ditemukan.')
+    if (target.enabled === false) throw new Error('Kupon ini sedang tidak aktif.')
+    if (target.expiresAt && new Date(target.expiresAt).getTime() < Date.now()) {
+      throw new Error('Kupon ini sudah melewati batas berlaku.')
+    }
+    if (getCouponRemainingQty(target) <= 0) {
+      throw new Error('Kuota pemakaian kupon ini sudah habis.')
+    }
+
+    const already = hasUserRedeemedCoupon(target, actingUser)
+    if (target.assignedOnly && !already) {
+      throw new Error('Kupon ini eksklusif hanya untuk akun pelanggan tertentu.')
+    }
+    const maxRed = Math.max(0, Math.round(Number(target.maxRedeemers) || 0))
+    const redeemers = Array.isArray(target.redeemedUsers) ? target.redeemedUsers : []
+    if (maxRed > 0 && !already && redeemers.length >= maxRed) {
+      throw new Error(`Kupon ini sudah mencapai batas penerima (${maxRed} orang).`)
+    }
+
+    let updatedCoupon = target
+    if (!already && actingUser) {
+      const entry = {
+        userId: actingUser.id || null,
+        email: actingUser.email || '',
+        claimedAt: new Date().toISOString(),
+        usesCount: 0,
+      }
+      const nextList = latestList.map(c => (
+        c.id === target.id
+          ? { ...c, redeemedUsers: [...redeemers, entry] }
+          : c
+      ))
+      updatedCoupon = nextList.find(c => c.id === target.id)
+      await saveCouponsList(nextList)
+    }
+
+    return { coupon: updatedCoupon, alreadyClaimed: already }
+  }
+
+  const consumeCouponOnOrder = async (rawCode, actingUser = authUser) => {
+    const clean = normalizeCouponCode(rawCode)
+    if (!clean) return
+    const latestList = await fetchLatestCoupons()
+    const target = latestList.find(c => normalizeCouponCode(c.code) === clean)
+    if (!target) return
+
+    const emailLower = actingUser?.email?.toLowerCase() || ''
+    const redeemers = Array.isArray(target.redeemedUsers) ? target.redeemedUsers : []
+    const idx = actingUser
+      ? redeemers.findIndex(r => (actingUser.id && r.userId === actingUser.id) || (emailLower && r.email?.toLowerCase() === emailLower))
+      : -1
+
+    let nextRedeemers = redeemers
+    if (actingUser) {
+      if (idx >= 0) {
+        nextRedeemers = redeemers.map((r, i) => (
+          i === idx ? { ...r, usesCount: (Number(r.usesCount) || 0) + 1, lastUsedAt: new Date().toISOString() } : r
+        ))
+      } else {
+        nextRedeemers = [
+          ...redeemers,
+          {
+            userId: actingUser.id || null,
+            email: actingUser.email || '',
+            claimedAt: new Date().toISOString(),
+            lastUsedAt: new Date().toISOString(),
+            usesCount: 1,
+          },
+        ]
+      }
+    }
+
+    const nextList = latestList.map(c => (
+      c.id === target.id
+        ? {
+          ...c,
+          usedCount: (Number(c.usedCount) || 0) + 1,
+          redeemedUsers: nextRedeemers,
+        }
+        : c
+    ))
+    await saveCouponsList(nextList)
+  }
+
   const updateOrder = (updates) => {
     setOrder(prev => ({ ...prev, ...updates }))
   }
 
   const resetOrder = () => setOrder(DEFAULT_ORDER)
 
-  const getPrice = () => {
+  const getPrice = (options = {}) => {
+    const activeUser = options?.user !== undefined ? options.user : authUser
     const sizeList = cmsConfig.sizes
     const customIdx = sizeList.findIndex(s => s.isCustom)
     const sizeIdx = order.selectedSize !== null ? order.selectedSize : 1
     const size = sizeList[sizeIdx] || sizeList[1] || DEFAULT_SIZES[1]
 
     const isCustom = Boolean(size?.isCustom)
+    const customKey = isCustom ? makeCustomSizeKey(order.customWidth, order.customHeight) : ''
     const confirmedCustomPrice = isCustom
       ? getConfirmedCustomPrice(order.customWidth, order.customHeight)
       : null
@@ -494,11 +697,49 @@ export function OrderProvider({ children }) {
       ? (confirmedCustomPrice ?? 0)
       : (Number(size?.price) || 150000)
 
-    const matExtra = Number(cmsConfig.materials[order.selectedMaterial]?.extra) || 0
-    const turnExtra = Number(cmsConfig.turnarounds[order.selectedTurnaround]?.fee) || 0
-    const grommetExtra = Number(cmsConfig.grommets[order.selectedGrommet]?.extra) || 0
-    const unitPrice = isPriceConfirmed ? (basePrice + matExtra + grommetExtra) : 0
-    const subtotal = unitPrice * order.quantity
+    const matObj = cmsConfig.materials[order.selectedMaterial] || cmsConfig.materials[0]
+    const grommetObj = cmsConfig.grommets[order.selectedGrommet] || cmsConfig.grommets[0]
+    const turnObj = cmsConfig.turnarounds[order.selectedTurnaround] || cmsConfig.turnarounds[0]
+
+    const matExtra = Number(matObj?.extra) || 0
+    const turnExtra = Number(turnObj?.fee) || 0
+    const grommetExtra = Number(grommetObj?.extra) || 0
+    const rawUnitPrice = isPriceConfirmed ? (basePrice + matExtra + grommetExtra) : 0
+    const qty = Math.max(1, Number(order.quantity) || 1)
+    const rawSubtotal = rawUnitPrice * qty
+
+    const saleInfo = isPriceConfirmed
+      ? computeUnitSale({
+        discountConfig,
+        rawUnitPrice,
+        sizeObj: size,
+        materialObj: matObj,
+        isCustom,
+        customKey,
+      })
+      : { hasSale: false, salePerUnit: 0, finalUnitPrice: 0, saleLabel: '', badgeText: '', source: 'none' }
+
+    const saleUnitPrice = saleInfo.finalUnitPrice
+    const saleDiscountTotal = saleInfo.salePerUnit * qty
+    const subtotalAfterSale = saleUnitPrice * qty
+
+    const cleanCode = normalizeCouponCode(options?.couponCode ?? order.couponCode)
+    const matchedCoupon = cleanCode
+      ? coupons.find(c => normalizeCouponCode(c.code) === cleanCode) || null
+      : null
+    const couponEval = cleanCode && isPriceConfirmed
+      ? evaluateCoupon(matchedCoupon, {
+        user: activeUser,
+        saleSubtotal: subtotalAfterSale,
+        quantity: qty,
+        unitPriceAfterSale: saleUnitPrice,
+      })
+      : { valid: false, discountAmount: 0, coveredItems: 0, error: '' }
+
+    const couponDiscount = couponEval.valid ? couponEval.discountAmount : 0
+    const discountAmount = saleDiscountTotal + couponDiscount
+
+    const subtotal = isPriceConfirmed ? Math.max(0, subtotalAfterSale - couponDiscount) : 0
     const shipping = 0
     const tax = isPriceConfirmed ? Math.round(subtotal * 0.11) : 0
     const total = isPriceConfirmed ? (subtotal + turnExtra + tax) : 0
@@ -508,7 +749,19 @@ export function OrderProvider({ children }) {
       matExtra,
       grommetExtra,
       turnExtra,
-      unitPrice,
+      rawUnitPrice,
+      rawSubtotal,
+      unitPrice: saleUnitPrice,
+      salePerUnit: saleInfo.salePerUnit,
+      saleDiscountTotal,
+      saleLabel: saleInfo.saleLabel,
+      saleBadgeText: saleInfo.badgeText,
+      hasSale: saleInfo.hasSale,
+      subtotalAfterSale,
+      couponCode: couponEval.valid && matchedCoupon ? normalizeCouponCode(matchedCoupon.code) : '',
+      couponDiscount,
+      couponEval,
+      discountAmount,
       subtotal,
       shipping,
       tax,
@@ -548,6 +801,13 @@ export function OrderProvider({ children }) {
         // Staff Accounts & Permissions
         staffAccounts,
         updateStaffAccounts,
+        // Global / Item Discounts & Coupons
+        discountConfig,
+        updateDiscountConfig,
+        coupons,
+        saveCouponsList,
+        claimCouponCode,
+        consumeCouponOnOrder,
       }}
     >
       {children}

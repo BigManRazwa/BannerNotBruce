@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import Icon from '../components/Icons'
+import PaymentMethodLogo from '../components/PaymentMethodLogo'
 import { PageLoader } from '../components/RequireAuth'
+import StaffSupportInbox from '../components/StaffSupportInbox'
+import DiscountCouponStudio from '../components/DiscountCouponStudio'
 import { useAuth } from '../context/AuthContext'
 import { useOrder, formatIDR } from '../context/OrderContext'
 import {
@@ -15,6 +18,10 @@ import {
   checkDriveHealth,
 } from '../lib/orders'
 import {
+  listAllSupportTickets,
+  subscribeToSupportTickets,
+} from '../lib/support'
+import {
   ORDER_STAGES,
   STATUS_META,
   ALL_STATUSES,
@@ -22,6 +29,12 @@ import {
   turnaroundLabel,
   formatDateTime,
 } from '../lib/orderStatus'
+import {
+  getPaymentStatusMeta,
+  getPaymentMethodMeta,
+  isOrderPaid,
+  checkMidtransPaymentStatus,
+} from '../lib/payments'
 
 const ACTIVE_PROD_STATUSES = ['received', 'preflight', 'printing', 'finishing']
 const DELIVERY_STATUSES = ['ready', 'shipped', 'delivered']
@@ -32,8 +45,10 @@ const STAFF_NAV_GROUPS = [
     group: 'PRODUKSI HARIAN',
     items: [
       { id: 'production', label: 'Antrean Cetak', icon: 'printer' },
+      { id: 'transactions', label: 'Transaksi & Pembayaran', icon: 'creditCard' },
       { id: 'shipping', label: 'Kirim & Konfirmasi', icon: 'truck' },
       { id: 'completed', label: 'Selesai & Riwayat', icon: 'checkCircle' },
+      { id: 'support', label: 'Customer Service', icon: 'messageCircle' },
     ],
   },
   {
@@ -41,6 +56,13 @@ const STAFF_NAV_GROUPS = [
     items: [
       { id: 'folders', label: 'Folder Harian (.txt)', icon: 'folder' },
       { id: 'custom_price', label: 'Cek Harga Custom', icon: 'zap' },
+    ],
+  },
+  {
+    group: 'PROMO & DISKON',
+    items: [
+      { id: 'discounts', label: 'Diskon & Sale', icon: 'tag' },
+      { id: 'coupons', label: 'Generate Kupon', icon: 'zap' },
     ],
   },
 ]
@@ -594,13 +616,12 @@ function OrderInspectorPanel({ order, permissions, onRefresh, onQuickAdvance, bu
         </div>
         <div className="staff-insp-head-right">
           {!order.isDemo && (
-            <button
-              type="button"
+            <Link
+              to={`/pesanan/${order.order_code}`}
               className="btn btn-secondary btn-sm"
-              onClick={() => navigate(`/pesanan/${order.order_code}`)}
             >
               <Icon name="eye" size="sm" />
-            </button>
+            </Link>
           )}
           {(canDeleteOrders || order.isDemo) && (
             <button
@@ -914,6 +935,8 @@ export default function StaffPage() {
     siteText,
     priceRequests,
     customPrices,
+    discountConfig,
+    coupons,
     confirmCustomSizePrice,
     dismissPriceRequest,
   } = useOrder()
@@ -935,6 +958,18 @@ export default function StaffPage() {
   const [driveHealth, setDriveHealth] = useState(null)
   const [checkingDrive, setCheckingDrive] = useState(false)
   const [driveHealthErr, setDriveHealthErr] = useState('')
+  const [supportTickets, setSupportTickets] = useState([])
+  const [supportTableMissing, setSupportTableMissing] = useState(false)
+  const [txFilter, setTxFilter] = useState('all') // 'all' | 'menunggu_pembayaran' | 'pembayaran_tertunda' | 'pembayaran_berhasil'
+  const [syncingPaymentCode, setSyncingPaymentCode] = useState('')
+
+  const loadSupportTickets = useCallback(async () => {
+    try {
+      const { items, tableMissing } = await listAllSupportTickets()
+      setSupportTickets(items)
+      setSupportTableMissing(tableMissing)
+    } catch { /* ignore */ }
+  }, [])
 
   const handleRunDriveHealth = async (writeTest = false) => {
     if (checkingDrive) return
@@ -986,12 +1021,18 @@ export default function StaffPage() {
       return
     }
     load()
-  }, [isStaff, load])
+    loadSupportTickets()
+  }, [isStaff, load, loadSupportTickets])
 
   useEffect(() => {
     if (!isStaff) return
-    return subscribeToAllOrders(() => load())
-  }, [isStaff, load])
+    const unsubOrders = subscribeToAllOrders(() => load())
+    const unsubSupport = subscribeToSupportTickets(null, () => loadSupportTickets())
+    return () => {
+      unsubOrders()
+      unsubSupport()
+    }
+  }, [isStaff, load, loadSupportTickets])
 
   const effectiveShowDemo = showDemo || orders.length === 0
   const activeOrdersList = useMemo(() => {
@@ -1076,9 +1117,15 @@ export default function StaffPage() {
     )
   }, [q])
 
+  const awaitingPaymentOrders = useMemo(() => {
+    return activeOrdersList
+      .filter(o => o.status !== 'cancelled' && !isOrderPaid(o) && matchesSearch(o))
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+  }, [activeOrdersList, matchesSearch])
+
   const productionQueue = useMemo(() => {
     return activeOrdersList
-      .filter(o => ACTIVE_PROD_STATUSES.includes(o.status) && matchesSearch(o))
+      .filter(o => ACTIVE_PROD_STATUSES.includes(o.status) && isOrderPaid(o) && matchesSearch(o))
       .sort((a, b) => {
         const pDiff = priorityWeight(a.turnaround) - priorityWeight(b.turnaround)
         if (pDiff !== 0) return pDiff
@@ -1151,9 +1198,9 @@ export default function StaffPage() {
             <p>
               Dashboard Staff Produksi ini hanya dapat dibuka oleh akun Staff atau Admin.
             </p>
-            <button className="btn btn-primary" onClick={() => navigate('/')}>
+            <Link to="/?view=site" className="btn btn-primary">
               Kembali ke Beranda
-            </button>
+            </Link>
           </div>
         </div>
       </div>
@@ -1161,6 +1208,7 @@ export default function StaffPage() {
   }
 
   const pendingPriceRequests = priceRequests.filter(r => r.status === 'pending')
+  const openSupportCount = supportTickets.filter(t => t.status === 'open').length
   const savedCustomPricesList = Object.entries(customPrices || {}).map(([key, val]) => ({ key, ...val }))
 
   const handleConfirmRequestPrice = async (req) => {
@@ -1194,24 +1242,20 @@ export default function StaffPage() {
     showToast(`Harga custom ${w}×${h} cm (${formatIDR(p)}) disimpan!`)
   }
 
-  const browseCustomerSite = () => {
-    try {
-      sessionStorage.setItem('cetakbanner:staff_viewing_site', '1')
-      if (isAdmin) sessionStorage.setItem('cetakbanner:admin_viewing_site', '1')
-    } catch { /* ignore */ }
-    navigate('/')
-  }
-
   const staffName = profile?.full_name || user?.email?.split('@')[0] || 'Staff'
   const staffEmail = user?.email || ''
   const currentMeta = STAFF_NAV_GROUPS.flatMap(g => g.items).find(i => i.id === activeNav)
 
   const badgeForNav = (id) => {
     if (id === 'production') return productionQueue.length
+    if (id === 'transactions') return awaitingPaymentOrders.length > 0 ? awaitingPaymentOrders.length : null
     if (id === 'shipping') return shippingQueue.length
     if (id === 'completed') return completedQueue.length
+    if (id === 'support') return openSupportCount
     if (id === 'folders') return allDateKeys.length
     if (id === 'custom_price') return pendingPriceRequests.length
+    if (id === 'discounts') return discountConfig?.globalSale?.enabled ? 'ON' : (discountConfig?.itemSales?.filter(s => s.enabled).length || null)
+    if (id === 'coupons') return coupons.length
     return null
   }
 
@@ -1241,7 +1285,7 @@ export default function StaffPage() {
               <div className="admin-nav-group-label">{group.group}</div>
               {group.items.map(item => {
                 const cnt = badgeForNav(item.id)
-                const isWarn = item.id === 'custom_price' && cnt > 0
+                const isWarn = (item.id === 'custom_price' || item.id === 'support' || item.id === 'transactions') && cnt > 0
                 return (
                   <button
                     key={item.id}
@@ -1266,15 +1310,24 @@ export default function StaffPage() {
           <div className="admin-nav-group">
             <div className="admin-nav-group-label">NAVIGASI CEPAT</div>
             {isAdmin && (
-              <button type="button" className="admin-sidebar-link" onClick={() => navigate('/admin')}>
+              <Link to="/admin" className="admin-sidebar-link">
                 <Icon name="shield" size="sm" />
                 <span className="link-label">Dashboard Admin</span>
-              </button>
+              </Link>
             )}
-            <button type="button" className="admin-sidebar-link" onClick={browseCustomerSite}>
+            <Link
+              to="/?view=site"
+              className="admin-sidebar-link"
+              onClick={() => {
+                try {
+                  sessionStorage.setItem('cetakbanner:staff_viewing_site', '1')
+                  if (isAdmin) sessionStorage.setItem('cetakbanner:admin_viewing_site', '1')
+                } catch { /* ignore */ }
+              }}
+            >
               <Icon name="externalLink" size="sm" />
               <span className="link-label">Buka Situs Pelanggan</span>
-            </button>
+            </Link>
           </div>
         </nav>
 
@@ -1404,6 +1457,25 @@ export default function StaffPage() {
                       <div className="admin-kpi-lbl">Total Banner Dicetak</div>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {activeNav === 'production' && awaitingPaymentOrders.length > 0 && (
+                <div className="mt-queue-gate-banner">
+                  <div className="mt-queue-gate-left">
+                    <Icon name="clock" size="sm" />
+                    <span>
+                      <strong>{awaitingPaymentOrders.length} pesanan baru</strong> sedang dalam tahap{' '}
+                      <em>Menunggu Pembayaran / Pembayaran Tertunda</em> dan ditahan otomatis di luar Antrean Cetak sampai lunas.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setActiveNav('transactions')}
+                  >
+                    Monitor Pembayaran <Icon name="arrowRight" size="sm" />
+                  </button>
                 </div>
               )}
 
@@ -1753,6 +1825,214 @@ export default function StaffPage() {
               </div>
             )
           )}
+
+          {/* -----------------------------------------------------------
+              STATION 6: LIVE CUSTOMER SERVICE INBOX
+          ----------------------------------------------------------- */}
+          {activeNav === 'support' && (
+            staffPermissions?.handle_support === false ? (
+              <div className="empty-state">
+                <Icon name="lock" size="xl" />
+                <h3>Izin Customer Service Dinonaktifkan</h3>
+                <p>Hubungi Admin jika Anda memerlukan akses untuk membalas chat pelanggan.</p>
+              </div>
+            ) : (
+              <StaffSupportInbox
+                tickets={supportTickets}
+                tableMissing={supportTableMissing}
+                orders={activeOrdersList}
+                search={search}
+                onRefreshTickets={loadSupportTickets}
+                showToast={showToast}
+                onSelectOrderInProduction={(ord) => {
+                  setSelectedOrderId(ord.id)
+                  if (['ready', 'shipped', 'delivered'].includes(ord.status)) setActiveNav('shipping')
+                  else if (['completed', 'cancelled'].includes(ord.status)) setActiveNav('completed')
+                  else setActiveNav('production')
+                }}
+              />
+            )
+          )}
+
+          {/* -----------------------------------------------------------
+              STATION 7 & 8: DISKON GLOBAL / ITEM SALE & GENERATE KUPON
+              (Requires Admin permission: manage_discounts)
+          ----------------------------------------------------------- */}
+          {(activeNav === 'discounts' || activeNav === 'coupons') && (
+            staffPermissions?.manage_discounts !== true ? (
+              <div className="empty-state">
+                <Icon name="lock" size="xl" />
+                <h3>Izin Kelola Diskon &amp; Kupon Dinonaktifkan</h3>
+                <p>
+                  Minta Admin mengaktifkan izin <strong>Diskon &amp; Kupon</strong> (<code>manage_discounts</code>) pada akun Anda untuk mengatur sale toko, diskon item, dan generate kupon.
+                </p>
+              </div>
+            ) : (
+              <DiscountCouponStudio
+                mode={activeNav === 'coupons' ? 'coupons' : 'discounts'}
+                showToast={showToast}
+              />
+            )
+          )}
+
+          {/* -----------------------------------------------------------
+              STATION 9: TRANSAKSI & PEMBAYARAN MIDTRANS MONITOR
+          ----------------------------------------------------------- */}
+          {activeNav === 'transactions' && (() => {
+            const nonDemoOrders = activeOrdersList.filter(o => !o.isDemo && matchesSearch(o))
+            const paidCount = nonDemoOrders.filter(o => isOrderPaid(o)).length
+            const pendingCount = nonDemoOrders.filter(o => !isOrderPaid(o) && o.payment_status === 'pembayaran_tertunda').length
+            const waitingCount = nonDemoOrders.filter(o => !isOrderPaid(o) && (!o.payment_status || o.payment_status === 'menunggu_pembayaran')).length
+            const paidTotal = nonDemoOrders.filter(o => isOrderPaid(o)).reduce((s, o) => s + (Number(o.total) || 0), 0)
+
+            const filteredTx = nonDemoOrders.filter(o => {
+              const effStatus = isOrderPaid(o) ? 'pembayaran_berhasil' : (o.payment_status || 'menunggu_pembayaran')
+              if (txFilter !== 'all' && effStatus !== txFilter) return false
+              return true
+            })
+
+            const handleStaffSyncPayment = async (ord) => {
+              if (syncingPaymentCode) return
+              setSyncingPaymentCode(ord.order_code)
+              try {
+                const res = await checkMidtransPaymentStatus(ord.order_code)
+                const stMeta = getPaymentStatusMeta(res.payment_status)
+                showToast(`#${ord.order_code} → ${stMeta.label}`)
+                await load()
+              } catch (err) {
+                setError(err.message || 'Gagal mengecek status pembayaran ke Midtrans.')
+              } finally {
+                setSyncingPaymentCode('')
+              }
+            }
+
+            return (
+              <div className="mt-staff-tx-wrap">
+                <div className="admin-kpi-strip staff-kpi-3" style={{ marginBottom: 18 }}>
+                  <div className="admin-kpi-card">
+                    <div className="admin-kpi-icon green"><Icon name="checkCircle" size="md" /></div>
+                    <div>
+                      <div className="admin-kpi-val">{formatIDR(paidTotal)}</div>
+                      <div className="admin-kpi-lbl">{paidCount} Pembayaran Berhasil</div>
+                    </div>
+                  </div>
+                  <div className="admin-kpi-card">
+                    <div className="admin-kpi-icon amber"><Icon name="clock" size="md" /></div>
+                    <div>
+                      <div className="admin-kpi-val">{pendingCount} Tertunda</div>
+                      <div className="admin-kpi-lbl">Kode Bayar Aktif</div>
+                    </div>
+                  </div>
+                  <div className="admin-kpi-card">
+                    <div className="admin-kpi-icon purple"><Icon name="creditCard" size="md" /></div>
+                    <div>
+                      <div className="admin-kpi-val">{waitingCount} Menunggu</div>
+                      <div className="admin-kpi-lbl">Belum Membuat Kode Bayar</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="admin-cms-card">
+                  <div className="admin-cms-card-head">
+                    <div>
+                      <h3><Icon name="creditCard" size="sm" /> Monitor Pembayaran &amp; Gate Antrean Cetak</h3>
+                      <p>Pesanan baru otomatis masuk ke <strong>Antrean Cetak</strong> setelah status mencapai <strong>Pembayaran Berhasil</strong>.</p>
+                    </div>
+                  </div>
+
+                  <div className="admin-subtab-group" style={{ marginBottom: 16 }}>
+                    {[
+                      { id: 'all', label: `Semua (${nonDemoOrders.length})` },
+                      { id: 'menunggu_pembayaran', label: `Menunggu Pembayaran (${waitingCount})` },
+                      { id: 'pembayaran_tertunda', label: `Pembayaran Tertunda (${pendingCount})` },
+                      { id: 'pembayaran_berhasil', label: `Pembayaran Berhasil (${paidCount})` },
+                    ].map(tab => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        className={`admin-subtab-btn ${txFilter === tab.id ? 'active' : ''}`}
+                        onClick={() => setTxFilter(tab.id)}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {filteredTx.length === 0 ? (
+                    <div className="admin-cms-empty">Tidak ada transaksi pada kategori ini.</div>
+                  ) : (
+                    <div className="mt-tx-admin-table">
+                      {filteredTx.map(ord => {
+                        const effStatus = isOrderPaid(ord) ? 'pembayaran_berhasil' : (ord.payment_status || 'menunggu_pembayaran')
+                        const pMeta = getPaymentStatusMeta(effStatus)
+                        const mMeta = getPaymentMethodMeta(ord.payment_method)
+                        return (
+                          <div key={ord.id} className="mt-tx-admin-row">
+                            <div className="mt-tx-admin-main">
+                              <div className="mt-tx-admin-top">
+                                <strong>#{ord.order_code}</strong>
+                                <span className={`badge badge-sm ${pMeta.badge}`}>{pMeta.label}</span>
+                                {ord.payment_method && <PaymentMethodLogo method={ord.payment_method} size="xs" />}
+                                {mMeta && <span className="mt-method-mini-pill">{mMeta.shortCode}</span>}
+                                {ord.payment_mode && (
+                                  <span className={`mt-env-mini-pill ${ord.payment_mode}`}>
+                                    {ord.payment_mode.toUpperCase()}
+                                  </span>
+                                )}
+                                {ord.status === 'cancelled' && (
+                                  <span className="badge badge-sm badge-red">Order Batal</span>
+                                )}
+                              </div>
+                              <div className="mt-tx-admin-sub">
+                                <span>{ord.contact?.full_name || 'Pelanggan'}</span>
+                                <span>•</span>
+                                <span>Banner {ord.width_cm}×{ord.height_cm} cm ({ord.quantity} Pcs)</span>
+                                <span>•</span>
+                                <span>{formatDateTime(ord.created_at)}</span>
+                                {ord.midtrans_order_id && (
+                                  <>
+                                    <span>•</span>
+                                    <code>Ref: {ord.midtrans_order_id}</code>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="mt-tx-admin-right">
+                              <strong>{formatIDR(ord.total)}</strong>
+                              {ord.midtrans_order_id && effStatus !== 'pembayaran_berhasil' && (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  disabled={syncingPaymentCode === ord.order_code}
+                                  onClick={() => handleStaffSyncPayment(ord)}
+                                >
+                                  <Icon name="refreshCw" size="sm" />
+                                  {syncingPaymentCode === ord.order_code ? 'Mengecek...' : 'Cek Midtrans'}
+                                </button>
+                              )}
+                              {effStatus === 'pembayaran_berhasil' && ACTIVE_PROD_STATUSES.includes(ord.status) && (
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  onClick={() => {
+                                    setSelectedOrderId(ord.id)
+                                    setActiveNav('production')
+                                  }}
+                                >
+                                  Buka di Cetak <Icon name="arrowRight" size="sm" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          })()}
         </main>
       </div>
     </div>
