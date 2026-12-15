@@ -173,6 +173,47 @@ export function AuthProvider({ children }) {
     return { data, error }
   }
 
+  // Permanently delete the signed-in user's account via /api/delete-account
+  const deleteAccount = async () => {
+    const currentUserId = user?.id
+    const { data: sessionData } = await supabase.auth.getSession()
+    const token = sessionData?.session?.access_token
+    if (!token) {
+      throw new Error('Sesi login tidak ditemukan — silakan masuk ulang terlebih dahulu.')
+    }
+
+    const res = await fetch('/api/delete-account', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+    })
+    const payload = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(payload?.error || 'Gagal menghapus akun.')
+    }
+
+    // Clear per-user local caches so re-registering starts completely fresh
+    try {
+      if (currentUserId) {
+        localStorage.removeItem(`cetakbanner:onboarding_done_v1:${currentUserId}`)
+        localStorage.removeItem(`cetakbanner:tutorial_done_v2:${currentUserId}`)
+        localStorage.removeItem(`cetakbanner:tutorial_done_v3:${currentUserId}`)
+        sessionStorage.removeItem(`cetakbanner:my_orders_cache_v1:${currentUserId}`)
+      }
+      sessionStorage.removeItem('cetakbanner:admin_viewing_site')
+      sessionStorage.removeItem('cetakbanner:staff_viewing_site')
+    } catch { /* ignore */ }
+
+    try {
+      await supabase.auth.signOut({ scope: 'local' })
+    } catch { /* ignore */ }
+    setSession(null)
+    setUser(null)
+    return { ok: true }
+  }
+
   const isEmailAdmin = user?.email?.toLowerCase() === 'admin@gmail.com'
   const isActiveStaffEntry = Boolean(staffEntry && staffEntry.active !== false)
   const effectiveRole = isEmailAdmin ? 'admin' : (role || (isActiveStaffEntry ? 'staff' : null))
@@ -205,7 +246,7 @@ export function AuthProvider({ children }) {
       value={{
         user, session, loading, profile, isProfileComplete,
         role: effectiveRole, isStaff, isAdmin, staffPermissions,
-        signIn, signUp, signInWithGoogle, signOut, resetPassword, updateProfile,
+        signIn, signUp, signInWithGoogle, signOut, resetPassword, updateProfile, deleteAccount,
       }}
     >
       {children}

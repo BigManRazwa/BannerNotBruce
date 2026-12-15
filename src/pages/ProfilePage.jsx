@@ -29,7 +29,7 @@ function validate(values) {
 export default function ProfilePage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { user, profile, isProfileComplete, updateProfile, signOut } = useAuth()
+  const { user, profile, isProfileComplete, isAdmin, updateProfile, signOut, deleteAccount } = useAuth()
   const isOnboarding = !isProfileComplete
 
   const [values, setValues] = useState(profile)
@@ -38,6 +38,10 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [saved, setSaved] = useState(false)
+  const [showDeleteModal, setShowDeleteModal] = useState(false)
+  const [deleteConfirmText, setDeleteConfirmText] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   // If the account loads after first render (e.g. right after sign-in), pre-fill the form
   useEffect(() => { setValues(profile) }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -84,6 +88,21 @@ export default function ProfilePage() {
   const handleSignOut = async () => {
     await signOut()
     navigate('/', { replace: true })
+  }
+
+  const handleConfirmDeleteAccount = async (e) => {
+    e?.preventDefault?.()
+    if (deleting || deleteConfirmText.trim().toUpperCase() !== 'HAPUS') return
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await deleteAccount()
+      setShowDeleteModal(false)
+      navigate('/', { replace: true })
+    } catch (err) {
+      setDeleteError(err.message || 'Gagal menghapus akun.')
+      setDeleting(false)
+    }
   }
 
   const fieldClass = (base, key) => `${base} ${errors[key] ? 'has-error' : ''}`
@@ -227,8 +246,111 @@ export default function ProfilePage() {
               </div>
             </div>
           </form>
+
+          {/* Danger Zone — Permanent Account Deletion (hidden for primary Admin) */}
+          {!isAdmin && (
+            <div className="profile-danger-card">
+              <div className="profile-danger-info">
+                <h4><Icon name="trash" size="sm" /> Hapus Akun</h4>
+                <p>
+                  Menghapus akun akan menghapus profil, alamat tersimpan, dan riwayat pesanan Anda secara permanen dari sistem.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn profile-danger-btn"
+                onClick={() => {
+                  setDeleteConfirmText('')
+                  setDeleteError('')
+                  setShowDeleteModal(true)
+                }}
+              >
+                <Icon name="trash" size="sm" /> Hapus Akun
+              </button>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Delete Account Confirmation Modal */}
+      {showDeleteModal && (
+        <div
+          className="tour-help-backdrop"
+          onClick={() => !deleting && setShowDeleteModal(false)}
+        >
+          <form
+            onSubmit={handleConfirmDeleteAccount}
+            className="profile-delete-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Konfirmasi Hapus Akun"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="profile-delete-head">
+              <div className="profile-delete-icon">
+                <Icon name="alertTriangle" size="md" />
+              </div>
+              <div>
+                <h3>Hapus Akun Permanen?</h3>
+                <span>{user?.email}</span>
+              </div>
+            </div>
+
+            <p className="profile-delete-desc">
+              Tindakan ini <strong>tidak dapat dibatalkan</strong>. Seluruh data akun, alamat pengiriman, dan riwayat pesanan yang terhubung dengan akun ini akan dihapus secara permanen.
+            </p>
+
+            <label className="profile-delete-confirm-label" htmlFor="confirm-delete-input">
+              Ketik <strong>HAPUS</strong> untuk mengonfirmasi:
+            </label>
+            <input
+              id="confirm-delete-input"
+              type="text"
+              className="form-input"
+              placeholder="HAPUS"
+              autoComplete="off"
+              autoFocus
+              disabled={deleting}
+              value={deleteConfirmText}
+              onChange={e => setDeleteConfirmText(e.target.value)}
+            />
+
+            {deleteError && (
+              <div className="login-error" style={{ marginTop: 12, marginBottom: 0 }}>
+                <Icon name="x" size="sm" />
+                <span>{deleteError}</span>
+              </div>
+            )}
+
+            <div className="profile-delete-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={deleting}
+                onClick={() => setShowDeleteModal(false)}
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="btn profile-danger-submit-btn"
+                disabled={deleting || deleteConfirmText.trim().toUpperCase() !== 'HAPUS'}
+              >
+                {deleting ? (
+                  <>
+                    <span className="login-spinner" style={{ width: 15, height: 15 }} />
+                    Menghapus...
+                  </>
+                ) : (
+                  <>
+                    <Icon name="trash" size="sm" /> Hapus Akun Permanen
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   )
 }

@@ -5,7 +5,7 @@ import TutorialCarouselModal from './TutorialCarouselModal'
 import { useAuth } from '../context/AuthContext'
 import { useOrder } from '../context/OrderContext'
 
-const ONBOARDING_STORAGE_PREFIX = 'cetakbanner:tutorial_done_v2:'
+const ONBOARDING_STORAGE_PREFIX = 'cetakbanner:tutorial_done_v3:'
 
 export function triggerSpotlightTour() {
   if (typeof window !== 'undefined') {
@@ -261,7 +261,7 @@ export default function SiteOnboardingTour({ disabled = false }) {
     }
   }, [])
 
-  // Keep body attribute synced so Navbar never slides off-screen mid-tour
+  // Keep body attributes synced so Navbar stays visible mid-tour & background blurs deeply during Welcome Prompt
   useEffect(() => {
     if (typeof document === 'undefined') return
     if (tourActive) {
@@ -273,6 +273,19 @@ export default function SiteOnboardingTour({ disabled = false }) {
       delete document.body.dataset.tourActive
     }
   }, [tourActive])
+
+  const isHeavyBlurOpen = Boolean((showWelcomePrompt || showHelpModal) && !tourActive)
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    if (isHeavyBlurOpen) {
+      document.body.dataset.welcomeBlur = '1'
+    } else {
+      delete document.body.dataset.welcomeBlur
+    }
+    return () => {
+      delete document.body.dataset.welcomeBlur
+    }
+  }, [isHeavyBlurOpen])
 
   const currentStep = tourActive ? activeSteps[stepIdx] : null
 

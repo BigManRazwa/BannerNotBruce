@@ -10601,19 +10601,32 @@ body[data-tour-active="1"] .navbar.navbar--hidden {
   background: rgba(168, 85, 247, 0.14);
 }
 
-/* 1. First-Time Login Full-Screen Blurred Center Prompt (Text + 2 Buttons Only) */
+/* 1. First-Time Login Full-Screen Heavy Blurred Center Prompt (Text + 2 Buttons Only) */
+body[data-welcome-blur="1"] {
+  overflow: hidden;
+}
+body[data-welcome-blur="1"] .navbar,
+body[data-welcome-blur="1"] .page,
+body[data-welcome-blur="1"] .gradual-blur,
+body[data-welcome-blur="1"] .floating-role-bubbles {
+  filter: blur(38px) brightness(0.24) saturate(1.15) !important;
+  -webkit-filter: blur(38px) brightness(0.24) saturate(1.15) !important;
+  transform: scale(1.04);
+  pointer-events: none !important;
+  user-select: none !important;
+}
+
 .tour-welcome-backdrop {
   position: fixed;
   inset: 0;
   z-index: 1350;
-  background: rgba(4, 2, 12, 0.72);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: radial-gradient(circle at 50% 46%, rgba(15, 8, 32, 0.78), rgba(3, 2, 8, 0.94));
+  backdrop-filter: blur(44px);
+  -webkit-backdrop-filter: blur(44px);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
-  animation: tourFadeIn 0.24s ease;
 }
 
 @keyframes tourFadeIn {
@@ -11941,4 +11954,135 @@ body[data-tour-active="1"] .navbar.navbar--hidden {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* =====================================================================
+   PROFILE DANGER ZONE — DELETE ACCOUNT CARD & CONFIRMATION MODAL
+   ===================================================================== */
+
+.profile-danger-card {
+  margin-top: 24px;
+  padding: 18px 22px;
+  border-radius: 16px;
+  background: rgba(239, 68, 68, 0.06);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.profile-danger-info {
+  flex: 1;
+  min-width: 220px;
+}
+.profile-danger-info h4 {
+  margin: 0 0 5px;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #fca5a5;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.profile-danger-info p {
+  margin: 0;
+  font-size: 12.8px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+.profile-danger-btn {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.42);
+  color: #fecaca;
+  font-weight: 700;
+  padding: 9px 15px;
+  border-radius: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: all 0.16s ease;
+}
+.profile-danger-btn:hover {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: #ef4444;
+  color: #ffffff;
+}
+
+.profile-delete-modal {
+  width: min(440px, 100%);
+  background: linear-gradient(165deg, rgba(24, 12, 28, 0.98), rgba(11, 6, 18, 0.99));
+  border: 1px solid rgba(239, 68, 68, 0.42);
+  border-radius: 18px;
+  padding: 22px 24px;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.76);
+  animation: tourSlideUp 0.22s ease;
+}
+.profile-delete-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.profile-delete-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #f87171;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.profile-delete-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  color: #ffffff;
+}
+.profile-delete-head span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.profile-delete-desc {
+  margin: 0 0 15px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.profile-delete-confirm-label {
+  display: block;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-bottom: 7px;
+}
+.profile-delete-actions {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.profile-danger-submit-btn {
+  background: #dc2626;
+  border: 1px solid #ef4444;
+  color: #ffffff;
+  font-weight: 700;
+  padding: 9px 16px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.profile-danger-submit-btn:hover:not(:disabled) {
+  background: #ef4444;
+}
+.profile-danger-submit-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
