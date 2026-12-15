@@ -5,7 +5,6 @@ import StorefrontView from './StorefrontView'
 const SECTION_PILLS = [
   { key: 'navbar', label: 'Navbar' },
   { key: 'hero', label: 'Hero' },
-  { key: 'steps', label: '4 Langkah' },
   { key: 'sizes', label: 'Ukuran Depan' },
   { key: 'materials', label: 'Material' },
   { key: 'footer', label: 'Trust Bar' },

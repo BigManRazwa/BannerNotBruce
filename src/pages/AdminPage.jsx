@@ -1049,7 +1049,7 @@ export default function AdminPage() {
                     {[
                       { id: 'navbar', label: 'Navbar & Brand' },
                       { id: 'hero', label: 'Hero Utama' },
-                      { id: 'steps', label: 'Statistik & Langkah' },
+                      { id: 'steps', label: 'Statistik Hero' },
                       { id: 'sizes', label: 'Teks Ukuran' },
                       { id: 'materials', label: 'Teks Material' },
                       { id: 'footer', label: 'Footer / Trust Bar' },
@@ -1192,7 +1192,7 @@ export default function AdminPage() {
                     </div>
                   )}
 
-                  {/* SUB-PANEL: STATS & 4 STEPS */}
+                  {/* SUB-PANEL: HERO STATS */}
                   {textSectionTab === 'steps' && (
                     <div className="admin-cms-form">
                       <div className="admin-section-mini-title">4 Kotak Statistik Hero</div>
@@ -1211,53 +1211,6 @@ export default function AdminPage() {
                               placeholder="Label"
                               value={st.label || ''}
                               onChange={e => handleUpdateStat(idx, 'label', e.target.value)}
-                            />
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="admin-section-mini-title">Header &amp; 4 Kartu Cara Kerja</div>
-                      <div className="admin-cms-row-2">
-                        <div className="admin-cms-field">
-                          <label>Eyebrow Kecil</label>
-                          <input
-                            type="text"
-                            value={textDraft.stepsEyebrow || ''}
-                            onChange={e => patchText('stepsEyebrow', e.target.value)}
-                          />
-                        </div>
-                        <div className="admin-cms-field">
-                          <label>Judul Cara Kerja</label>
-                          <input
-                            type="text"
-                            value={textDraft.stepsTitle || ''}
-                            onChange={e => patchText('stepsTitle', e.target.value)}
-                          />
-                        </div>
-                      </div>
-                      <div className="admin-cms-field">
-                        <label>Sub-deskripsi Cara Kerja (kosongkan jika tidak ingin ditampilkan)</label>
-                        <input
-                          type="text"
-                          placeholder="Opsional..."
-                          value={textDraft.stepsDesc || ''}
-                          onChange={e => patchText('stepsDesc', e.target.value)}
-                        />
-                      </div>
-
-                      <div className="admin-cms-row-2">
-                        {(textDraft.steps || DEFAULT_SITE_TEXT.steps).map((step, idx) => (
-                          <div key={idx} className="admin-mini-edit-box">
-                            <label>Kartu Langkah 0{idx + 1}</label>
-                            <input
-                              type="text"
-                              value={step.title || ''}
-                              onChange={e => handleUpdateStep(idx, 'title', e.target.value)}
-                            />
-                            <input
-                              type="text"
-                              value={step.sub || ''}
-                              onChange={e => handleUpdateStep(idx, 'sub', e.target.value)}
                             />
                           </div>
                         ))}

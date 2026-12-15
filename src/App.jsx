@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate, Link, useLocation, useNavigate } from 'react-router-dom'
 import Navbar from './components/Navbar'
+import SiteOnboardingTour from './components/SiteOnboardingTour'
 import GradualBlur from './components/GradualBlur'
 import RequireAuth from './components/RequireAuth'
 import HomePage from './pages/HomePage'
@@ -95,6 +96,7 @@ export default function App() {
     <>
       <ScrollToTop />
       {!hideChrome && <Navbar />}
+      <SiteOnboardingTour disabled={hideChrome} />
 
       {shouldRedirectAdmin ? (
         <Navigate to="/admin" replace />

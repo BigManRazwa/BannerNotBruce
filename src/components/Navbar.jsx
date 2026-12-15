@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import { useOrder, formatRp } from '../context/OrderContext'
 import { useNotifications } from '../context/NotificationContext'
 import Icon from './Icons'
+import { triggerHelpOverview, triggerSpotlightTour } from './SiteOnboardingTour'
 
 function formatNotifTime(iso) {
   if (!iso) return ''
@@ -201,6 +202,7 @@ export default function Navbar() {
                   <li key={item.key}>
                     <Link
                       to={navTo}
+                      data-tour={item.key === 'order' ? 'nav-custom' : `nav-${item.key}`}
                       className={isActive ? 'active' : ''}
                       onClick={() => {
                         setMenuOpen(false)
@@ -229,6 +231,7 @@ export default function Navbar() {
 
             <Link
               to="/bantuan"
+              data-tour="nav-cs-mobile"
               className={`navbar-cart navbar-cs-mobile-btn ${location.pathname.startsWith('/bantuan') ? 'open' : ''}`}
               onClick={() => {
                 setMenuOpen(false)
@@ -243,10 +246,26 @@ export default function Navbar() {
               )}
             </Link>
 
+            <button
+              type="button"
+              data-tour="nav-help"
+              className="navbar-cart navbar-help-btn"
+              onClick={() => {
+                setMenuOpen(false)
+                setNotifOpen(false)
+                triggerHelpOverview()
+              }}
+              title="Panduan & Tur Interaktif (?)"
+              aria-label="Panduan & Tur Interaktif"
+            >
+              <Icon name="helpCircle" size="md" />
+            </button>
+
             {user && (
               <div className="navbar-notif-wrap" ref={notifRef}>
                 <button
                   type="button"
+                  data-tour="nav-notif"
                   className={`navbar-cart navbar-notif-btn ${notifOpen ? 'open' : ''}`}
                   onClick={() => {
                     setMenuOpen(false)
@@ -351,7 +370,7 @@ export default function Navbar() {
               <Icon name="cart" size="md" />
               <span className="badge">0</span>
             </Link>
-            <div className="navbar-profile" ref={menuRef}>
+            <div className="navbar-profile" ref={menuRef} data-tour="nav-profile">
               {user ? (
                 <button
                   id="navbar-avatar-btn"
@@ -410,6 +429,18 @@ export default function Navbar() {
                       <span className="badge badge-sm badge-green" style={{ marginLeft: 'auto' }}>{csUnreadRepliesCount}</span>
                     )}
                   </Link>
+                  <button
+                    type="button"
+                    className="profile-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      triggerSpotlightTour()
+                    }}
+                  >
+                    <Icon name="compass" size="sm" />
+                    Tur Sorotan Fitur
+                  </button>
                   <button id="profile-menu-signout" className="profile-menu-item danger" role="menuitem" onClick={handleSignOut}>
                     <Icon name="logOut" size="sm" />
                     Keluar

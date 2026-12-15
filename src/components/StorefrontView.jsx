@@ -26,7 +26,7 @@ function getPreviewBox(w, h) {
   }
 }
 
-function SizeCard({ size, index, isPopular, isDemo, siteText, customPrices, discountConfig, order, updateOrder, requestCustomSizePrice, priceRequests, getConfirmedCustomPrice, user, profile }) {
+function SizeCard({ size, index, isPopular, isDemo, tourTag, siteText, customPrices, discountConfig, order, updateOrder, requestCustomSizePrice, priceRequests, getConfirmedCustomPrice, user, profile }) {
   const [requestToast, setRequestToast] = useState(false)
 
   const handleSelect = () => {
@@ -69,7 +69,10 @@ function SizeCard({ size, index, isPopular, isDemo, siteText, customPrices, disc
   }
 
   return (
-    <div className={`size-card hover-lift ${isPopular ? 'popular' : ''}`}>
+    <div
+      className={`size-card hover-lift ${isPopular ? 'popular' : ''}`}
+      data-tour={tourTag}
+    >
       {!isDemo && (
         <Link
           to={targetUrl}
@@ -435,6 +438,7 @@ export default function StorefrontView({
               <>
                 <a
                   href="#size-section"
+                  data-tour="hero-cta"
                   className="btn btn-primary btn-lg"
                   onClick={e => { e.preventDefault(); scrollToSizes() }}
                 >
@@ -464,56 +468,6 @@ export default function StorefrontView({
         </div>
       </section>
 
-      {/* How it works */}
-      <section
-        {...sectionFocusProps('steps')}
-        className={`section ${isDemo && activeFocusSection === 'steps' ? 'demo-section-focused' : ''}`}
-      >
-        {isDemo && activeFocusSection === 'steps' && <span className="demo-edit-tag">Cara Kerja</span>}
-        <div className="container">
-          <div className="lp-section-header">
-            <div className="section-eyebrow">{siteText.stepsEyebrow}</div>
-            <h2 className="section-title">{siteText.stepsTitle}</h2>
-            {siteText.stepsDesc && <p className="section-desc">{siteText.stepsDesc}</p>}
-          </div>
-          <div className="lp-steps">
-            {(siteText.steps || []).map((step, i) => {
-              const inner = (
-                <>
-                  <span className="lp-step-num">0{i + 1}</span>
-                  <div className="lp-step-icon"><Icon name={step.icon || 'grid'} /></div>
-                  <h4>{step.title}</h4>
-                  <p>{step.sub}</p>
-                </>
-              )
-              if (isDemo) {
-                return (
-                  <div key={i} className="lp-step">
-                    {inner}
-                  </div>
-                )
-              }
-              const stepTo = step.to === '/' ? '/#size-section' : (step.to || '/order')
-              return (
-                <Link
-                  key={i}
-                  to={stepTo}
-                  className="lp-step"
-                  onClick={e => {
-                    if (step.to === '/') {
-                      e.preventDefault()
-                      scrollToSizes()
-                    }
-                  }}
-                >
-                  {inner}
-                </Link>
-              )
-            })}
-          </div>
-        </div>
-      </section>
-
       {/* Size Selection (Front Page Featured Sizes) */}
       <section
         id={isDemo ? undefined : 'size-section'}
@@ -526,7 +480,7 @@ export default function StorefrontView({
             <div className="section-eyebrow">{siteText.sizeSectionEyebrow}</div>
             <h2 className="section-title">{rawTitle}</h2>
             {siteText.sizeSectionDesc && <p className="section-desc">{siteText.sizeSectionDesc}</p>}
-            <div className="section-filters">
+            <div className="section-filters" data-tour={!isDemo ? 'size-filters' : undefined}>
               {sizeCategories.map((catLabel, i) => (
                 <button
                   key={catLabel}
@@ -541,25 +495,29 @@ export default function StorefrontView({
           </div>
 
           <div className="size-grid">
-            {visibleSizes.map(({ size, index }) => (
-              <SizeCard
-                key={size.id || index}
-                size={size}
-                index={index}
-                isPopular={size.tag === 'Terpopuler' || size.tag === 'Unggulan'}
-                isDemo={isDemo}
-                siteText={siteText}
-                customPrices={customPrices}
-                discountConfig={discountConfig}
-                order={orderState}
-                updateOrder={liveOrderCtx.updateOrder}
-                requestCustomSizePrice={liveOrderCtx.requestCustomSizePrice}
-                priceRequests={liveOrderCtx.priceRequests}
-                getConfirmedCustomPrice={liveOrderCtx.getConfirmedCustomPrice}
-                user={user}
-                profile={profile}
-              />
-            ))}
+            {(() => {
+              const firstStdIdx = visibleSizes.findIndex(({ size: s }) => !s.isCustom)
+              return visibleSizes.map(({ size, index }, vIdx) => (
+                <SizeCard
+                  key={size.id || index}
+                  size={size}
+                  index={index}
+                  isPopular={size.tag === 'Terpopuler' || size.tag === 'Unggulan'}
+                  isDemo={isDemo}
+                  tourTag={!isDemo ? (size.isCustom ? 'custom-size-card' : (vIdx === firstStdIdx ? 'first-size-card' : undefined)) : undefined}
+                  siteText={siteText}
+                  customPrices={customPrices}
+                  discountConfig={discountConfig}
+                  order={orderState}
+                  updateOrder={liveOrderCtx.updateOrder}
+                  requestCustomSizePrice={liveOrderCtx.requestCustomSizePrice}
+                  priceRequests={liveOrderCtx.priceRequests}
+                  getConfirmedCustomPrice={liveOrderCtx.getConfirmedCustomPrice}
+                  user={user}
+                  profile={profile}
+                />
+              ))
+            })()}
           </div>
         </div>
       </section>
