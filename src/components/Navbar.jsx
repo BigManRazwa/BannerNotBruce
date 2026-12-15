@@ -255,8 +255,8 @@ export default function Navbar() {
                 setNotifOpen(false)
                 triggerHelpOverview()
               }}
-              title="Panduan & Tur Interaktif (?)"
-              aria-label="Panduan & Tur Interaktif"
+              title="Tutorial"
+              aria-label="Tutorial"
             >
               <Icon name="helpCircle" size="md" />
             </button>
@@ -438,8 +438,8 @@ export default function Navbar() {
                       triggerSpotlightTour()
                     }}
                   >
-                    <Icon name="compass" size="sm" />
-                    Tur Sorotan Fitur
+                    <Icon name="helpCircle" size="sm" />
+                    Tutorial
                   </button>
                   <button id="profile-menu-signout" className="profile-menu-item danger" role="menuitem" onClick={handleSignOut}>
                     <Icon name="logOut" size="sm" />

@@ -3,7 +3,7 @@ import { useLocation, useNavigate, Link } from 'react-router-dom'
 import Icon from './Icons'
 import { useAuth } from '../context/AuthContext'
 
-const ONBOARDING_STORAGE_PREFIX = 'cetakbanner:onboarding_done_v1:'
+const ONBOARDING_STORAGE_PREFIX = 'cetakbanner:tutorial_done_v2:'
 
 export function triggerSpotlightTour() {
   if (typeof window !== 'undefined') {
@@ -112,9 +112,9 @@ const RAW_TOUR_STEPS = [
     id: 'nav-help',
     selectors: ['[data-tour="nav-help"]'],
     icon: 'helpCircle',
-    badge: 'PANDUAN KAPAN SAJA',
-    title: 'Tombol Panduan & Bantuan (?)',
-    desc: 'Lupa fungsi salah satu fitur nanti? Klik tombol "?" ini kapan saja untuk memutar ulang tur sorotan interaktif atau membuka ringkasan panduan cepat.',
+    badge: 'TUTORIAL',
+    title: 'Tombol Tutorial (?)',
+    desc: 'Lupa fungsi salah satu tombol nanti? Klik tombol "?" ini kapan saja untuk memutar ulang tutorial.',
     pad: 7,
     isNavbar: true,
   },
@@ -422,60 +422,38 @@ export default function SiteOnboardingTour({ disabled = false }) {
   return (
     <>
       {/* =================================================================
-          1. FIRST-TIME LOGIN WELCOME PROMPT ("New to the site?")
+          1. FIRST-TIME LOGIN CENTERED WELCOME PROMPT (BLURRED BACKDROP)
       ================================================================= */}
       {showWelcomePrompt && !tourActive && !showHelpModal && (
-        <div className="tour-welcome-prompt" role="dialog" aria-label="Selamat datang di CetakBanner">
-          <button
-            type="button"
-            className="tour-welcome-close"
-            aria-label="Tutup"
-            onClick={() => {
-              markOnboardingSeen()
-              setShowWelcomePrompt(false)
-            }}
-          >
-            <Icon name="x" size="sm" />
-          </button>
-
-          <div className="tour-welcome-head">
-            <div className="tour-welcome-icon">
-              <Icon name="compass" size="md" />
-            </div>
-            <div>
-              <span className="tour-welcome-eyebrow">BARU DI CETAKBANNER?</span>
-              <h4>Mau panduan singkat fitur &amp; tombol?</h4>
+        <div className="tour-welcome-backdrop" role="dialog" aria-modal="true" aria-label="Tutorial">
+          <div className="tour-welcome-center">
+            <h2>Baru di CetakBanner?</h2>
+            <p>Apakah Anda ingin melihat tutorial singkat penggunaan situs ini?</p>
+            <div className="tour-welcome-center-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-lg"
+                onClick={() => {
+                  markOnboardingSeen()
+                  setShowWelcomePrompt(false)
+                }}
+              >
+                Lewati Tutorial
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                onClick={startTour}
+              >
+                Ya
+              </button>
             </div>
           </div>
-
-          <p className="tour-welcome-desc">
-            Kami akan menyorot fungsi setiap tombol penting langsung di layar Anda (~30 detik) agar Anda langsung paham cara pesan, cek preview, dan bayar.
-          </p>
-
-          <div className="tour-welcome-actions">
-            <button type="button" className="btn btn-primary btn-sm" onClick={startTour}>
-              <Icon name="zap" size="sm" /> Mulai Panduan Interaktif
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => {
-                markOnboardingSeen()
-                setShowWelcomePrompt(false)
-              }}
-            >
-              Lewati
-            </button>
-          </div>
-
-          <span className="tour-welcome-footnote">
-            Tip: Anda selalu bisa menekan tombol <strong>?</strong> di Navbar atas kapan saja.
-          </span>
         </div>
       )}
 
       {/* =================================================================
-          2. NAVBAR '?' QUICK HELP & TOUR LAUNCHER MODAL
+          2. NAVBAR '?' TUTORIAL & QUICK HELP MODAL
       ================================================================= */}
       {showHelpModal && !tourActive && (
         <div className="tour-help-backdrop" onClick={() => setShowHelpModal(false)}>
@@ -483,7 +461,7 @@ export default function SiteOnboardingTour({ disabled = false }) {
             className="tour-help-modal"
             role="dialog"
             aria-modal="true"
-            aria-label="Pusat Panduan Cepat"
+            aria-label="Tutorial"
             onClick={e => e.stopPropagation()}
           >
             <div className="tour-help-header">
@@ -492,8 +470,8 @@ export default function SiteOnboardingTour({ disabled = false }) {
                   <Icon name="helpCircle" size="md" />
                 </div>
                 <div>
-                  <span className="tour-welcome-eyebrow">PANDUAN PENGGUNA</span>
-                  <h3>Cara Menggunakan CetakBanner</h3>
+                  <span className="tour-welcome-eyebrow">BANTUAN</span>
+                  <h3>Tutorial</h3>
                 </div>
               </div>
               <button
@@ -509,13 +487,13 @@ export default function SiteOnboardingTour({ disabled = false }) {
             {/* Interactive Spotlight Launcher Banner */}
             <div className="tour-help-spotlight-cta">
               <div>
-                <strong>Tur Sorotan Tombol (Interactive Spotlight)</strong>
+                <strong>Tutorial Interaktif</strong>
                 <p>
-                  Sorot satu per satu tombol penting langsung di layar lengkap dengan penjelasan fungsinya.
+                  Sorot satu per satu tombol penting di layar lengkap dengan penjelasan fungsinya.
                 </p>
               </div>
               <button type="button" className="btn btn-primary" onClick={startTour}>
-                <Icon name="compass" size="sm" /> Mulai Tur Sorotan
+                Mulai Tutorial
               </button>
             </div>
 
@@ -561,7 +539,7 @@ export default function SiteOnboardingTour({ disabled = false }) {
           3. LIVE DOM SPOTLIGHT HIGHLIGHT OVERLAY + COACHMARK TOOLTIP
       ================================================================= */}
       {tourActive && currentStep && (
-        <div className="tour-spotlight-layer" role="dialog" aria-modal="true" aria-label="Tur Interaktif">
+        <div className="tour-spotlight-layer" role="dialog" aria-modal="true" aria-label="Tutorial">
           {/* Full-screen SVG Mask with crystal-clear rounded cutout around the target button */}
           <svg
             className="tour-spotlight-svg"
@@ -636,8 +614,8 @@ export default function SiteOnboardingTour({ disabled = false }) {
                 type="button"
                 className="tour-coachmark-close"
                 onClick={stopTour}
-                title="Akhiri panduan (Esc)"
-                aria-label="Tutup panduan"
+                title="Akhiri tutorial (Esc)"
+                aria-label="Tutup tutorial"
               >
                 <Icon name="x" size="sm" />
               </button>
