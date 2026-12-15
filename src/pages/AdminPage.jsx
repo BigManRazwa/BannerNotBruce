@@ -1121,6 +1121,50 @@ export default function AdminPage() {
                           />
                         </div>
                       </div>
+
+                      <div className="admin-section-mini-title" style={{ marginTop: 8 }}>
+                        Sambutan Tutorial Pengguna Baru (Gunakan <code>{'{brand}'}</code> untuk mengikuti Nama Brand otomatis)
+                      </div>
+                      <div className="admin-cms-row-2">
+                        <div className="admin-cms-field">
+                          <label>Judul Sambutan Tutorial</label>
+                          <input
+                            type="text"
+                            placeholder="Baru di {brand}?"
+                            value={textDraft.tutorialWelcomeTitle ?? 'Baru di {brand}?'}
+                            onChange={e => patchText('tutorialWelcomeTitle', e.target.value)}
+                          />
+                        </div>
+                        <div className="admin-cms-field">
+                          <label>Subteks Sambutan Tutorial</label>
+                          <input
+                            type="text"
+                            placeholder="Apakah Anda ingin melihat tutorial singkat penggunaan situs ini?"
+                            value={textDraft.tutorialWelcomeDesc ?? ''}
+                            onChange={e => patchText('tutorialWelcomeDesc', e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div className="admin-cms-row-2">
+                        <div className="admin-cms-field">
+                          <label>Tombol Lewati Tutorial</label>
+                          <input
+                            type="text"
+                            placeholder="Lewati Tutorial"
+                            value={textDraft.tutorialSkipLabel ?? 'Lewati Tutorial'}
+                            onChange={e => patchText('tutorialSkipLabel', e.target.value)}
+                          />
+                        </div>
+                        <div className="admin-cms-field">
+                          <label>Tombol Mulai Tutorial</label>
+                          <input
+                            type="text"
+                            placeholder="Ya"
+                            value={textDraft.tutorialStartLabel ?? 'Ya'}
+                            onChange={e => patchText('tutorialStartLabel', e.target.value)}
+                          />
+                        </div>
+                      </div>
                     </div>
                   )}
 

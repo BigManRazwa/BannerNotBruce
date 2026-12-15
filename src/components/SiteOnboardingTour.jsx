@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { useLocation, useNavigate, Link } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import Icon from './Icons'
+import TutorialCarouselModal from './TutorialCarouselModal'
 import { useAuth } from '../context/AuthContext'
+import { useOrder } from '../context/OrderContext'
 
 const ONBOARDING_STORAGE_PREFIX = 'cetakbanner:tutorial_done_v2:'
 
@@ -114,32 +116,9 @@ const RAW_TOUR_STEPS = [
     icon: 'helpCircle',
     badge: 'TUTORIAL',
     title: 'Tombol Tutorial (?)',
-    desc: 'Lupa fungsi salah satu tombol nanti? Klik tombol "?" ini kapan saja untuk memutar ulang tutorial.',
+    desc: 'Lupa fungsi salah satu bagian nanti? Klik tombol "?" ini kapan saja untuk melihat carousel tampilan halaman & penjelasannya.',
     pad: 7,
     isNavbar: true,
-  },
-]
-
-const QUICK_CHEATSHEET = [
-  {
-    icon: 'ruler',
-    title: '1. Pilih Ukuran atau Custom cm',
-    desc: 'Pilih ukuran populer di beranda atau masukkan Lebar × Tinggi (20–600 cm) di menu Pesan Custom.',
-  },
-  {
-    icon: 'crop',
-    title: '2. Upload & Cek Kanvas Preview',
-    desc: 'Unggah desain lalu geser, crop manual, dan nyalakan toggle Garis Potong, Bleed, & Grommet sebelum cetak.',
-  },
-  {
-    icon: 'tag',
-    title: '3. Pakai Kupon & Bayar Instan',
-    desc: 'Pilih kupon diskon di Checkout lalu bayar otomatis via QRIS, GoPay, atau Virtual Account Bank.',
-  },
-  {
-    icon: 'printer',
-    title: '4. Antrean Cetak & Lacak Real-Time',
-    desc: 'Begitu Pembayaran Berhasil, pesanan otomatis masuk ke Antrean Cetak dan bisa dipantau di Pesanan Saya & Transaksi.',
   },
 ]
 
@@ -161,6 +140,14 @@ export default function SiteOnboardingTour({ disabled = false }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { user, loading, isProfileComplete, isAdmin, isStaff } = useAuth()
+  const { siteText } = useOrder()
+
+  const brandName = (siteText?.brandName || 'CetakBanner').trim() || 'CetakBanner'
+  const rawWelcomeTitle = (siteText?.tutorialWelcomeTitle || 'Baru di {brand}?').trim()
+  const welcomeTitle = rawWelcomeTitle.replace(/\{brand\}/gi, brandName)
+  const welcomeDesc = (siteText?.tutorialWelcomeDesc || 'Apakah Anda ingin melihat tutorial singkat penggunaan situs ini?').trim()
+  const skipLabel = (siteText?.tutorialSkipLabel || 'Lewati Tutorial').trim()
+  const startLabel = (siteText?.tutorialStartLabel || 'Ya').trim()
 
   const [showWelcomePrompt, setShowWelcomePrompt] = useState(false)
   const [showHelpModal, setShowHelpModal] = useState(false)
@@ -427,8 +414,8 @@ export default function SiteOnboardingTour({ disabled = false }) {
       {showWelcomePrompt && !tourActive && !showHelpModal && (
         <div className="tour-welcome-backdrop" role="dialog" aria-modal="true" aria-label="Tutorial">
           <div className="tour-welcome-center">
-            <h2>Baru di CetakBanner?</h2>
-            <p>Apakah Anda ingin melihat tutorial singkat penggunaan situs ini?</p>
+            <h2>{welcomeTitle}</h2>
+            {welcomeDesc && <p>{welcomeDesc}</p>}
             <div className="tour-welcome-center-actions">
               <button
                 type="button"
@@ -438,14 +425,14 @@ export default function SiteOnboardingTour({ disabled = false }) {
                   setShowWelcomePrompt(false)
                 }}
               >
-                Lewati Tutorial
+                {skipLabel}
               </button>
               <button
                 type="button"
                 className="btn btn-primary btn-lg"
                 onClick={startTour}
               >
-                Ya
+                {startLabel}
               </button>
             </div>
           </div>
@@ -453,87 +440,12 @@ export default function SiteOnboardingTour({ disabled = false }) {
       )}
 
       {/* =================================================================
-          2. NAVBAR '?' TUTORIAL & QUICK HELP MODAL
+          2. NAVBAR '?' VISUAL PAGE-HIGHLIGHT DEPTH CAROUSEL MODAL
       ================================================================= */}
-      {showHelpModal && !tourActive && (
-        <div className="tour-help-backdrop" onClick={() => setShowHelpModal(false)}>
-          <div
-            className="tour-help-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Tutorial"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="tour-help-header">
-              <div className="tour-help-title-wrap">
-                <div className="tour-welcome-icon">
-                  <Icon name="helpCircle" size="md" />
-                </div>
-                <div>
-                  <span className="tour-welcome-eyebrow">BANTUAN</span>
-                  <h3>Tutorial</h3>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="tour-welcome-close static"
-                onClick={() => setShowHelpModal(false)}
-                aria-label="Tutup"
-              >
-                <Icon name="x" size="sm" />
-              </button>
-            </div>
-
-            {/* Interactive Spotlight Launcher Banner */}
-            <div className="tour-help-spotlight-cta">
-              <div>
-                <strong>Tutorial Interaktif</strong>
-                <p>
-                  Sorot satu per satu tombol penting di layar lengkap dengan penjelasan fungsinya.
-                </p>
-              </div>
-              <button type="button" className="btn btn-primary" onClick={startTour}>
-                Mulai Tutorial
-              </button>
-            </div>
-
-            {/* Concise 4-Step Reference Cheat-Sheet */}
-            <div className="tour-help-grid">
-              {QUICK_CHEATSHEET.map((item, idx) => (
-                <div key={idx} className="tour-help-card">
-                  <div className="tour-help-card-icon">
-                    <Icon name={item.icon} size="sm" />
-                  </div>
-                  <div>
-                    <h5>{item.title}</h5>
-                    <p>{item.desc}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="tour-help-footer">
-              <span>Masih ada pertanyaan soal desain atau pengiriman?</span>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <Link
-                  to="/bantuan"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setShowHelpModal(false)}
-                >
-                  <Icon name="messageCircle" size="sm" /> Chat Customer Service
-                </Link>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setShowHelpModal(false)}
-                >
-                  Tutup
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <TutorialCarouselModal
+        open={showHelpModal && !tourActive}
+        onClose={() => setShowHelpModal(false)}
+      />
 
       {/* =================================================================
           3. LIVE DOM SPOTLIGHT HIGHLIGHT OVERLAY + COACHMARK TOOLTIP

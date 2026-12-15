@@ -35,7 +35,12 @@ export default function App() {
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
   const { user, loading, isProfileComplete, isAdmin, isStaff } = useAuth()
-  const { priceRequests } = useOrder()
+  const { priceRequests, siteText } = useOrder()
+
+  useEffect(() => {
+    const brand = (siteText?.brandName || 'CetakBanner').trim() || 'CetakBanner'
+    document.title = `${brand} — Pesan Banner Custom`
+  }, [siteText?.brandName])
   const { liveToast, dismissLiveToast, markAsRead } = useNotifications()
   const isAuthPage = pathname === '/login' || pathname === '/signup'
   const isAdminDashboard = pathname === '/admin'

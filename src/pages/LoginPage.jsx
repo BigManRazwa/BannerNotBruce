@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { useOrder } from '../context/OrderContext'
 import { setReturnTo, clearReturnTo, consumeReturnTo } from '../lib/returnTo'
 import LiquidEther from '../components/LiquidEther'
 import Icon from '../components/Icons'
@@ -11,6 +12,7 @@ export default function LoginPage() {
   const isSignUp = location.pathname === '/signup'
   const cameFromOrder = location.state?.reason === 'order'
   const { user, isStaff, isAdmin, signIn, signUp, signInWithGoogle } = useAuth()
+  const { siteText } = useOrder()
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -126,7 +128,7 @@ export default function LoginPage() {
             <div className="logo-icon">
               <Icon name="grid" />
             </div>
-            <span>CetakBanner</span>
+            <span>{siteText?.brandName || 'CetakBanner'}</span>
           </div>
 
           {/* Header */}

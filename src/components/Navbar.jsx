@@ -435,7 +435,7 @@ export default function Navbar() {
                     role="menuitem"
                     onClick={() => {
                       setMenuOpen(false)
-                      triggerSpotlightTour()
+                      triggerHelpOverview()
                     }}
                   >
                     <Icon name="helpCircle" size="sm" />
