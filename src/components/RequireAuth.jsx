@@ -20,9 +20,9 @@ export function PageLoader({ text = 'Memuat halaman, mohon tunggu...' } = {}) {
 /**
  * Only renders its children for signed-in users.
  * - Signed out → sent to /login (and brought back here afterwards)
- * - Signed in but profile incomplete → sent to /profil first
+ * - Profile completion is optional during browsing (can be skipped on first login and filled later)
  */
-export default function RequireAuth({ children, requireProfile = true }) {
+export default function RequireAuth({ children, requireProfile = false }) {
   const { user, loading, isProfileComplete } = useAuth()
   const location = useLocation()
 

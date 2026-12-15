@@ -8,6 +8,7 @@ import OrderPage from './pages/OrderPage'
 import PreviewPage from './pages/PreviewPage'
 import CheckoutPage from './pages/CheckoutPage'
 import LoginPage from './pages/LoginPage'
+import OnboardingSetupPage from './pages/OnboardingSetupPage'
 import ProfilePage from './pages/ProfilePage'
 import OrdersPage from './pages/OrdersPage'
 import OrderStatusPage from './pages/OrderStatusPage'
@@ -28,13 +29,13 @@ function ScrollToTop() {
   return null
 }
 
-// Routes a signed-in user with an unfinished profile is still allowed to see
-const PROFILE_EXEMPT = ['/profil', '/login', '/signup', '/admin', '/staff', '/bantuan', '/cs']
+// Routes exempt from the one-time brand-new-user /setup-akun redirect
+const SETUP_EXEMPT = ['/setup-akun', '/login', '/signup', '/admin', '/staff']
 
 export default function App() {
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
-  const { user, loading, isProfileComplete, isAdmin, isStaff } = useAuth()
+  const { user, loading, isNewUserSetupPending, isAdmin, isStaff } = useAuth()
   const { priceRequests, siteText } = useOrder()
 
   useEffect(() => {
@@ -43,9 +44,10 @@ export default function App() {
   }, [siteText?.brandName])
   const { liveToast, dismissLiveToast, markAsRead } = useNotifications()
   const isAuthPage = pathname === '/login' || pathname === '/signup'
+  const isInitialSetupPage = pathname === '/setup-akun'
   const isAdminDashboard = pathname === '/admin'
   const isStaffDashboard = pathname === '/staff'
-  const hideChrome = isAuthPage || isAdminDashboard || isStaffDashboard
+  const hideChrome = isAuthPage || isInitialSetupPage || isAdminDashboard || isStaffDashboard
 
   let isAdminViewingSite = false
   let isStaffViewingSite = false
@@ -75,12 +77,12 @@ export default function App() {
   const shouldRedirectAdmin = !loading && user && isAdmin && !isAdminDashboard && !isAdminViewingSite
   const shouldRedirectStaff = !loading && user && isStaff && !isAdmin && !isStaffDashboard && !isStaffViewingSite
 
-  // Signed in but hasn't filled in contact & shipping details yet → they must do that first
-  const mustCompleteProfile = !loading && user && !isProfileComplete && !PROFILE_EXEMPT.includes(pathname)
+  // Brand-new user who hasn't filled or skipped initial setup yet → sent once to /setup-akun (never /profil)
+  const shouldGoInitialSetup = !loading && user && isNewUserSetupPending && !SETUP_EXEMPT.includes(pathname)
 
   // After Google sign-in the browser lands on "/", so send the user back to where they were headed
   useEffect(() => {
-    if (!user || !isProfileComplete) return
+    if (!user || isNewUserSetupPending) return
     if (isAdmin && !isAdminViewingSite) {
       consumeReturnTo()
       if (pathname !== '/admin') navigate('/admin', { replace: true })
@@ -92,8 +94,8 @@ export default function App() {
       return
     }
     const returnTo = consumeReturnTo()
-    if (returnTo && returnTo !== pathname) navigate(returnTo, { replace: true })
-  }, [user, isProfileComplete, isAdmin, isStaff]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (returnTo && returnTo !== pathname && returnTo !== '/setup-akun') navigate(returnTo, { replace: true })
+  }, [user, isNewUserSetupPending, isAdmin, isStaff]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pendingCustomCount = (priceRequests || []).filter(r => r.status === 'pending').length
 
@@ -107,14 +109,15 @@ export default function App() {
         <Navigate to="/admin" replace />
       ) : shouldRedirectStaff ? (
         <Navigate to="/staff" replace />
-      ) : mustCompleteProfile ? (
-        <Navigate to="/profil" replace state={{ from: pathname }} />
+      ) : shouldGoInitialSetup ? (
+        <Navigate to="/setup-akun" replace />
       ) : (
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<LoginPage />} />
+          <Route path="/setup-akun" element={<OnboardingSetupPage />} />
           <Route path="/" element={<HomePage />} />
-          <Route path="/profil" element={<RequireAuth requireProfile={false}><ProfilePage /></RequireAuth>} />
+          <Route path="/profil" element={<RequireAuth><ProfilePage /></RequireAuth>} />
           <Route path="/order" element={<RequireAuth><OrderPage /></RequireAuth>} />
           <Route path="/preview" element={<RequireAuth><PreviewPage /></RequireAuth>} />
           <Route path="/checkout" element={<RequireAuth><CheckoutPage /></RequireAuth>} />

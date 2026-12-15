@@ -35,7 +35,7 @@ export default function CheckoutPage() {
     claimCouponCode,
     consumeCouponOnOrder,
   } = useOrder()
-  const { user, profile } = useAuth()
+  const { user, profile, isProfileComplete } = useAuth()
   const price = getPrice()
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -57,7 +57,7 @@ export default function CheckoutPage() {
           }
         }
       })
-      .catch(() => {})
+      .catch(() => { })
     return () => { cancelled = true }
   }, [])
 
@@ -117,6 +117,10 @@ export default function CheckoutPage() {
 
   const handleSubmit = async () => {
     if (!hasDesign || submitting) return
+    if (!isProfileComplete) {
+      navigate('/profil?from=/checkout', { state: { from: '/checkout' } })
+      return
+    }
     setSubmitting(true)
     setError('')
     try {
@@ -231,29 +235,41 @@ export default function CheckoutPage() {
               <div className="card-header">
                 <div className="card-title"><span className="step-num">3</span>Kontak &amp; Alamat Pengiriman</div>
                 <Link to="/profil?from=/checkout" state={{ from: '/checkout' }} className="btn btn-secondary btn-sm">
-                  <Icon name="edit" size="sm" /> Ubah
+                  <Icon name="edit" size="sm" /> {isProfileComplete ? 'Ubah' : 'Isi Alamat'}
                 </Link>
               </div>
-              <div className="status-spec-grid">
-                <div className="status-spec-item">
-                  <span className="spec-k">Nama Pemesan</span>
-                  <strong className="spec-v">{profile.full_name}</strong>
-                  {profile.company && <span className="spec-sub">{profile.company}</span>}
+              {isProfileComplete ? (
+                <div className="status-spec-grid">
+                  <div className="status-spec-item">
+                    <span className="spec-k">Nama Pemesan</span>
+                    <strong className="spec-v">{profile.full_name}</strong>
+                    {profile.company && <span className="spec-sub">{profile.company}</span>}
+                  </div>
+                  <div className="status-spec-item">
+                    <span className="spec-k">WhatsApp &amp; Email</span>
+                    <strong className="spec-v">{profile.phone}</strong>
+                    <span className="spec-sub">{user?.email}</span>
+                  </div>
+                  <div className="status-spec-item" style={{ gridColumn: '1 / -1' }}>
+                    <span className="spec-k">Alamat Pengiriman</span>
+                    <strong className="spec-v">{profile.address}</strong>
+                    <span className="spec-sub">
+                      {profile.city}, {profile.province} {profile.postal_code}
+                      {profile.address_notes && ` — ${profile.address_notes}`}
+                    </span>
+                  </div>
                 </div>
-                <div className="status-spec-item">
-                  <span className="spec-k">WhatsApp &amp; Email</span>
-                  <strong className="spec-v">{profile.phone}</strong>
-                  <span className="spec-sub">{user?.email}</span>
+              ) : (
+                <div className="mt-inline-notice warn" style={{ marginTop: 0, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <Icon name="alertTriangle" size="sm" />
+                    <span>Data kontak &amp; alamat pengiriman Anda belum diisi. Lengkapi terlebih dahulu sebelum memesan.</span>
+                  </div>
+                  <Link to="/profil?from=/checkout" state={{ from: '/checkout' }} className="btn btn-primary btn-sm">
+                    Lengkapi Alamat →
+                  </Link>
                 </div>
-                <div className="status-spec-item" style={{ gridColumn: '1 / -1' }}>
-                  <span className="spec-k">Alamat Pengiriman</span>
-                  <strong className="spec-v">{profile.address}</strong>
-                  <span className="spec-sub">
-                    {profile.city}, {profile.province} {profile.postal_code}
-                    {profile.address_notes && ` — ${profile.address_notes}`}
-                  </span>
-                </div>
-              </div>
+              )}
             </div>
 
             {/* 4. Discount Coupon */}
@@ -317,11 +333,11 @@ export default function CheckoutPage() {
                       const isSelected = normalizeCouponCode(order.couponCode) === code
                       const evalRes = price.isPriceConfirmed
                         ? evaluateCoupon(c, {
-                            user,
-                            saleSubtotal: price.subtotalAfterSale,
-                            quantity: order.quantity,
-                            unitPriceAfterSale: price.unitPrice,
-                          })
+                          user,
+                          saleSubtotal: price.subtotalAfterSale,
+                          quantity: order.quantity,
+                          unitPriceAfterSale: price.unitPrice,
+                        })
                         : { valid: true, discountAmount: 0, error: '' }
                       const canUse = evalRes.valid
 

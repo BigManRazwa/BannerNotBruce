@@ -12086,3 +12086,103 @@ body[data-welcome-blur="1"] .floating-role-bubbles {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* =====================================================================
+   DEDICATED FIRST-LOGIN SETUP (/setup-akun) & DARK AUTOFILL FIX
+   ===================================================================== */
+
+.setup-account-shell {
+  min-height: 100vh;
+  position: relative;
+}
+.setup-account-content {
+  padding: 36px 0 72px;
+  transition: filter 0.26s ease, transform 0.26s ease;
+}
+.setup-account-content.is-prompt-blurred {
+  filter: blur(38px) brightness(0.24) saturate(1.15);
+  -webkit-filter: blur(38px) brightness(0.24) saturate(1.15);
+  transform: scale(1.03);
+  pointer-events: none;
+  user-select: none;
+}
+
+.setup-brand-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+/* Tutorial-style Spotlight Highlight & Coachmark directly on Credentials Cards */
+.setup-field-card {
+  position: relative;
+  transition:
+    border-color 0.22s ease,
+    box-shadow 0.22s ease,
+    opacity 0.22s ease;
+}
+.setup-field-card.is-guided-focus {
+  border-color: #a855f7 !important;
+  box-shadow:
+    0 0 0 4px rgba(168, 85, 247, 0.22),
+    0 18px 46px rgba(0, 0, 0, 0.55),
+    0 0 32px rgba(168, 85, 247, 0.42) !important;
+  z-index: 4;
+}
+.setup-field-card.is-guided-dim {
+  opacity: 0.36;
+  filter: brightness(0.75);
+}
+
+.setup-field-coachmark {
+  margin-bottom: 16px;
+  padding: 13px 15px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.22), rgba(20, 12, 38, 0.96));
+  border: 1px solid rgba(168, 85, 247, 0.48);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  animation: tourSlideUp 0.22s ease;
+}
+.setup-field-coachmark-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 210px;
+}
+.setup-field-coachmark-text .tour-step-pill {
+  align-self: flex-start;
+}
+.setup-field-coachmark-text strong {
+  font-size: 14px;
+  color: #ffffff;
+}
+.setup-field-coachmark-text p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+.setup-field-coachmark-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Keep browser autofill inputs dark Obsidian instead of flashing white */
+input.form-input:-webkit-autofill,
+input.form-input:-webkit-autofill:hover,
+input.form-input:-webkit-autofill:focus,
+textarea.form-textarea:-webkit-autofill,
+select.form-select:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px #120b20 inset !important;
+  -webkit-text-fill-color: #f8fafc !important;
+  caret-color: #f8fafc !important;
+  transition: background-color 9999s ease-out 0s;
+}

@@ -30,6 +30,18 @@ function hasCompleteProfile(user) {
   return REQUIRED_PROFILE_FIELDS.every(key => String(saved[key] || '').trim() !== '')
 }
 
+const SETUP_SKIP_PREFIX = 'cetakbanner:setup_skipped_v1:'
+
+function hasSkippedInitialSetup(user) {
+  if (!user?.id) return false
+  if (user?.user_metadata?.onboarding_skipped === true) return true
+  try {
+    return localStorage.getItem(SETUP_SKIP_PREFIX + user.id) === '1'
+  } catch {
+    return false
+  }
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [session, setSession] = useState(null)
@@ -167,10 +179,30 @@ export function AuthProvider({ children }) {
   // Save contact & shipping details to the user's account
   const updateProfile = async (values) => {
     const { data, error } = await supabase.auth.updateUser({
-      data: { profile: { ...values, updated_at: new Date().toISOString() } },
+      data: {
+        onboarding_skipped: true,
+        profile: { ...values, updated_at: new Date().toISOString() },
+      },
     })
     if (data?.user) setUser(data.user)
     return { data, error }
+  }
+
+  // Allow brand-new users to skip first-login credentials setup and fill it later in /profil
+  const [localSkipTick, setLocalSkipTick] = useState(0)
+  const skipInitialSetup = async () => {
+    if (user?.id) {
+      try {
+        localStorage.setItem(SETUP_SKIP_PREFIX + user.id, '1')
+      } catch { /* ignore */ }
+    }
+    setLocalSkipTick(t => t + 1)
+    try {
+      const { data } = await supabase.auth.updateUser({
+        data: { onboarding_skipped: true },
+      })
+      if (data?.user) setUser(data.user)
+    } catch { /* non-fatal; localStorage already recorded skip */ }
   }
 
   // Permanently delete the signed-in user's account via /api/delete-account
@@ -200,6 +232,7 @@ export function AuthProvider({ children }) {
         localStorage.removeItem(`cetakbanner:onboarding_done_v1:${currentUserId}`)
         localStorage.removeItem(`cetakbanner:tutorial_done_v2:${currentUserId}`)
         localStorage.removeItem(`cetakbanner:tutorial_done_v3:${currentUserId}`)
+        localStorage.removeItem(`${SETUP_SKIP_PREFIX}${currentUserId}`)
         sessionStorage.removeItem(`cetakbanner:my_orders_cache_v1:${currentUserId}`)
       }
       sessionStorage.removeItem('cetakbanner:admin_viewing_site')
@@ -221,30 +254,33 @@ export function AuthProvider({ children }) {
   const isAdmin = effectiveRole === 'admin'
   const staffPermissions = isAdmin
     ? {
-        manage_orders: true,
-        confirm_custom_price: true,
-        download_files: true,
-        manage_catalog: true,
-        manage_discounts: true,
-        handle_support: true,
-        delete_orders: true,
-      }
+      manage_orders: true,
+      confirm_custom_price: true,
+      download_files: true,
+      manage_catalog: true,
+      manage_discounts: true,
+      handle_support: true,
+      delete_orders: true,
+    }
     : (staffEntry?.permissions || {
-        manage_orders: true,
-        confirm_custom_price: true,
-        download_files: true,
-        manage_catalog: false,
-        manage_discounts: false,
-        handle_support: true,
-        delete_orders: false,
-      })
+      manage_orders: true,
+      confirm_custom_price: true,
+      download_files: true,
+      manage_catalog: false,
+      manage_discounts: false,
+      handle_support: true,
+      delete_orders: false,
+    })
   const profile = readProfile(user)
   const isProfileComplete = isStaff || hasCompleteProfile(user)
+  const isInitialSetupSkipped = Boolean(localSkipTick >= 0 && hasSkippedInitialSetup(user))
+  const isNewUserSetupPending = Boolean(user && !isStaff && !isProfileComplete && !isInitialSetupSkipped)
 
   return (
     <AuthContext.Provider
       value={{
         user, session, loading, profile, isProfileComplete,
+        isNewUserSetupPending, skipInitialSetup,
         role: effectiveRole, isStaff, isAdmin, staffPermissions,
         signIn, signUp, signInWithGoogle, signOut, resetPassword, updateProfile, deleteAccount,
       }}

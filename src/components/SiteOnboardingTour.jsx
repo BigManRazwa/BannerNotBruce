@@ -139,7 +139,7 @@ function findVisibleElement(selectors) {
 export default function SiteOnboardingTour({ disabled = false }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { user, loading, isProfileComplete, isAdmin, isStaff } = useAuth()
+  const { user, loading, isNewUserSetupPending, isAdmin, isStaff } = useAuth()
   const { siteText } = useOrder()
 
   const brandName = (siteText?.brandName || 'CetakBanner').trim() || 'CetakBanner'
@@ -169,9 +169,9 @@ export default function SiteOnboardingTour({ disabled = false }) {
     } catch { /* ignore */ }
   }, [user?.id])
 
-  // Show non-intrusive "New to the site?" prompt on a customer's very first logged-in storefront visit
+  // Show first-time Tutorial prompt once initial account setup has been completed OR skipped
   useEffect(() => {
-    if (disabled || loading || !user?.id || !isProfileComplete || isAdmin || isStaff) {
+    if (disabled || loading || !user?.id || isNewUserSetupPending || isAdmin || isStaff) {
       setShowWelcomePrompt(false)
       return
     }
@@ -185,7 +185,7 @@ export default function SiteOnboardingTour({ disabled = false }) {
         return () => clearTimeout(timer)
       }
     } catch { /* ignore */ }
-  }, [disabled, loading, user?.id, isProfileComplete, isAdmin, isStaff, pathname, tourActive, showHelpModal])
+  }, [disabled, loading, user?.id, isNewUserSetupPending, isAdmin, isStaff, pathname, tourActive, showHelpModal])
 
   const collectAndBeginSteps = useCallback(() => {
     const resolved = RAW_TOUR_STEPS.filter(s => Boolean(findVisibleElement(s.selectors)))

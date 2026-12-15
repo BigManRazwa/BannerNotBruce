@@ -29,8 +29,8 @@ function validate(values) {
 export default function ProfilePage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { user, profile, isProfileComplete, isAdmin, updateProfile, signOut, deleteAccount } = useAuth()
-  const isOnboarding = !isProfileComplete
+  const { user, profile, isProfileComplete, isAdmin, updateProfile, deleteAccount } = useAuth()
+  const fromParam = new URLSearchParams(location.search).get('from') || location.state?.from || ''
 
   const [values, setValues] = useState(profile)
   const [errors, setErrors] = useState({})
@@ -78,16 +78,12 @@ export default function ProfilePage() {
       return
     }
 
-    if (isOnboarding || fromParam) {
-      navigate(target === '/profil' ? '/' : target, { replace: true })
+    if (fromParam) {
+      const target = consumeReturnTo() || fromParam
+      navigate(target === '/profil' || target === '/setup-akun' ? '/' : target, { replace: true })
     } else {
       setSaved(true)
     }
-  }
-
-  const handleSignOut = async () => {
-    await signOut()
-    navigate('/', { replace: true })
   }
 
   const handleConfirmDeleteAccount = async (e) => {
@@ -112,19 +108,17 @@ export default function ProfilePage() {
       <div className="container">
         <div className="profile-layout">
           <div className="page-header" style={{ borderBottom: 'none', paddingBottom: 0 }}>
-            <div className="breadcrumb">{isOnboarding ? 'LANGKAH TERAKHIR — PENDAFTARAN AKUN' : 'AKUN SAYA'}</div>
-            <h2>{isOnboarding ? 'Lengkapi Data Kontak & Pengiriman' : 'Profil & Alamat Pengiriman'}</h2>
+            <div className="breadcrumb">AKUN SAYA</div>
+            <h2>Profil &amp; Alamat Pengiriman</h2>
             <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginTop: 6 }}>
-              {isOnboarding
-                ? 'Sebelum memesan, kami perlu data kontak dan alamat Anda untuk konfirmasi pesanan dan pengiriman banner.'
-                : 'Data ini digunakan untuk setiap pesanan Anda. Perubahan berlaku untuk pesanan berikutnya.'}
+              Data ini digunakan sebagai kontak penerima dan alamat pengiriman untuk setiap pesanan banner Anda.
             </p>
           </div>
 
-          {isOnboarding && (
+          {!isProfileComplete && (
             <div className="profile-alert">
-              <Icon name="shieldCheck" size="sm" />
-              <span>Masuk sebagai <strong>{user?.email}</strong>. Kolom bertanda * wajib diisi.</span>
+              <Icon name="alertTriangle" size="sm" />
+              <span>Data pengiriman Anda belum lengkap. Lengkapi kolom bertanda * di bawah agar siap digunakan saat Checkout.</span>
             </div>
           )}
 
@@ -221,25 +215,19 @@ export default function ProfilePage() {
             )}
 
             <div className="profile-actions">
-              {isOnboarding ? (
-                <button type="button" className="btn btn-ghost" onClick={handleSignOut}>
-                  <Icon name="logOut" size="sm" /> Keluar
-                </button>
-              ) : (
-                <Link
-                  to={new URLSearchParams(location.search).get('from') || location.state?.from || '/'}
-                  className="btn btn-ghost"
-                >
-                  <Icon name="arrowLeft" size="sm" /> Kembali
-                </Link>
-              )}
+              <Link
+                to={fromParam || '/'}
+                className="btn btn-ghost"
+              >
+                <Icon name="arrowLeft" size="sm" /> Kembali
+              </Link>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 {saved && <span style={{ fontSize: 13, color: 'var(--green)' }}>✓ Profil tersimpan</span>}
                 <button type="submit" className="btn btn-primary btn-lg" disabled={saving}>
                   {saving ? <span className="login-spinner" /> : (
                     <>
                       <Icon name="check" size="sm" />
-                      {isOnboarding ? 'Simpan & Lanjutkan' : 'Simpan Perubahan'}
+                      {fromParam ? 'Simpan & Kembali ke Checkout' : 'Simpan Perubahan'}
                     </>
                   )}
                 </button>
